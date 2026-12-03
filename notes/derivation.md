@@ -276,4 +276,12 @@ The warm start can only change runtime, never the result. `tests/test_optimal.py
    The released code (`tree.py`, `greedy_asr`) computes `ig = h(S) − Σ_v p(S^v)·h(S^v)` with *unconditional* child probabilities, then `z3 = λ·p(S)·ig`.
    These agree only at the root. Deeper down, the test-dependent part is scaled by an extra factor p(S), which weakens λ's effect.
    We implement the paper's formula by default. `GreedyTree(compat='zg_code')` reproduces the code, and a test checks that our compat mode picks exactly the same tree as the authors' code on the same data.
+
+   *Found while cross-checking:* with the code's formula, a **non-splitting test** (every object takes the same branch) gets
+   `ig = h(S) − p(S)·h(S) = h(S)·(1 − p(S)) > 0`, while B = E = 0.
+   So for λ > 0, the released code sometimes *chooses a test that does not split the node*.
+   That test is paid for by every example reaching the node and achieves nothing.
+   Under the paper's formula such a test has D = 0, so Z = 0, and it is never chosen.
+   (In our runs this happened at small nodes, e.g. 3 objects with λ = 5.)
+   The compat mode reproduces it, so the cross-check is exact.
 2. **ZG code, stopping rule.** The code also stops at nodes with ≤ 2 distinct objects (`min_samples_split=2`). This is not in the paper. We expose it as a parameter and use it only in compat mode.

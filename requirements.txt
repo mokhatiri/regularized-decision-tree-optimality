@@ -1,0 +1,10 @@
+# Python 3.12.6 (Windows 11, x86-64) -- versions used for all reported results
+numpy==2.4.4
+pandas==2.2.3
+scikit-learn==1.6.1
+scipy==1.15.2
+matplotlib==3.10.1
+joblib==1.4.2
+pyarrow==23.0.1      # OpenML parquet fallback (default-credit-card)
+psutil==6.0.0        # peak-memory measurement in experiments
+pytest==9.0.3
