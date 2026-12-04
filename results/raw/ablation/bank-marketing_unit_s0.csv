@@ -1,0 +1,11 @@
+method,dataset,seed,costs,d,beta,variant,status,time,calls,J
+ablation,bank-marketing,0,unit,3,0.0,full,ok,2.067226200015284,145.0,3114000000.0
+ablation,bank-marketing,0,unit,3,0.0,no_similarity,ok,2.1272804999898653,145.0,3114000000.0
+ablation,bank-marketing,0,unit,3,0.0,no_bounds,ok,2.0129911999974865,145.0,3114000000.0
+ablation,bank-marketing,0,unit,3,0.0,no_depth2,timeout,120.0,,
+ablation,bank-marketing,0,unit,3,0.0,plain_dp,timeout,120.0,,
+ablation,bank-marketing,0,unit,3,0.003,full,ok,1.9122146999870893,142.0,3342239000.0
+ablation,bank-marketing,0,unit,3,0.003,no_similarity,ok,1.834508999978425,142.0,3342239000.0
+ablation,bank-marketing,0,unit,3,0.003,no_bounds,ok,1.7478284999961033,142.0,3342239000.0
+ablation,bank-marketing,0,unit,3,0.003,no_depth2,timeout,120.0,,
+ablation,bank-marketing,0,unit,3,0.003,plain_dp,timeout,120.0,,

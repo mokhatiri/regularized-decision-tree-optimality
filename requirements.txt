@@ -8,3 +8,4 @@ joblib==1.4.2
 pyarrow==23.0.1      # OpenML parquet fallback (default-credit-card)
 psutil==6.0.0        # peak-memory measurement in experiments
 pytest==9.0.3
+threadpoolctl==3.5.0

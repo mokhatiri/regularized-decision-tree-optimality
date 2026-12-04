@@ -1,0 +1,11 @@
+method,dataset,seed,costs,d,beta,variant,status,time,calls,J
+ablation,spambase,0,unit,3,0.0,full,ok,6.022591999993892,308.0,480000000.0
+ablation,spambase,0,unit,3,0.0,no_similarity,ok,5.964512200007448,308.0,480000000.0
+ablation,spambase,0,unit,3,0.0,no_bounds,ok,5.44203770000604,308.0,480000000.0
+ablation,spambase,0,unit,3,0.0,no_depth2,timeout,120.0,,
+ablation,spambase,0,unit,3,0.0,plain_dp,timeout,120.0,,
+ablation,spambase,0,unit,3,0.003,full,ok,5.687954499997431,308.0,508980000.0
+ablation,spambase,0,unit,3,0.003,no_similarity,ok,5.597181200020714,308.0,508980000.0
+ablation,spambase,0,unit,3,0.003,no_bounds,ok,5.3684682000020985,309.0,508980000.0
+ablation,spambase,0,unit,3,0.003,no_depth2,timeout,120.0,,
+ablation,spambase,0,unit,3,0.003,plain_dp,timeout,120.0,,

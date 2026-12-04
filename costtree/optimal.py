@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
+from threadpoolctl import threadpool_limits
 
 from .data import merge_rows
 from .depth2 import pair_counts, solve_depth2
@@ -319,7 +320,13 @@ class OptimalTree(TreeModel):
             ub = min(ub, int(upper_bound))
         self.warm_start_time_ = time.perf_counter() - t0
 
-        result = solver.solve(rows, self.max_depth, ub)
+        # The search runs thousands of small matrix products (frequency counts).
+        # With all 16 OpenBLAS threads they are 10-20x slower than with one
+        # (thread start-up dominates; bank-marketing depth 3: 20 s vs 2.8 s), and
+        # parallel experiments oversubscribe the cores.  4 threads were at most
+        # ~25% faster than 1 standalone, so 1 is the robust choice.
+        with threadpool_limits(limits=1, user_api="blas"):
+            result = solver.solve(rows, self.max_depth, ub)
         assert result is not None, "the initial upper bound must be achievable"
         self.objective_int_, self.tree_ = result
         self.objective_ = obj.to_float(self.objective_int_)

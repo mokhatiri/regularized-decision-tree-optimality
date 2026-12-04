@@ -1,0 +1,11 @@
+method,dataset,seed,costs,d,beta,variant,status,time,calls,J
+ablation,default-credit-card,0,unit,3,0.0,full,ok,2.1128786000190303,168.0,3872000000.0
+ablation,default-credit-card,0,unit,3,0.0,no_similarity,ok,2.1268295999907423,168.0,3872000000.0
+ablation,default-credit-card,0,unit,3,0.0,no_bounds,ok,2.026057300012326,169.0,3872000000.0
+ablation,default-credit-card,0,unit,3,0.0,no_depth2,timeout,120.0,,
+ablation,default-credit-card,0,unit,3,0.0,plain_dp,timeout,120.0,,
+ablation,default-credit-card,0,unit,3,0.003,full,ok,1.910675999999512,167.0,4006896000.0
+ablation,default-credit-card,0,unit,3,0.003,no_similarity,ok,2.0935692000202835,167.0,4006896000.0
+ablation,default-credit-card,0,unit,3,0.003,no_bounds,ok,1.8351184999919496,170.0,4006896000.0
+ablation,default-credit-card,0,unit,3,0.003,no_depth2,timeout,120.0,,
+ablation,default-credit-card,0,unit,3,0.003,plain_dp,timeout,120.0,,
