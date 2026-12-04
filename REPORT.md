@@ -1,0 +1,281 @@
+# Cost-aware optimal decision trees
+### Combining Zhang & Gionis (2023) and MurTree (Demirović et al., 2022)
+
+**Question.** Zhang & Gionis (ZG) build trees greedily with a guarantee on *expected test cost*. MurTree builds trees that are *exactly optimal* for accuracy. Can we get exactly optimal trees for a single objective that prices both errors and test cost, and can the two methods help each other?
+
+**Short answer.**
+- **Yes, for depth ≤ 4.** The exact dynamic programme carries over to the combined objective. Brute force checks it, and so does the original MurTree binary.
+- **Three claims in the project brief were wrong or incomplete, and are corrected here:**
+  - the similarity lower bound (§2.3);
+  - the warm-start upper bound (§2.5);
+  - the hybrid's "inherited" guarantee, which needs caveats (§2.4).
+- On the benchmarks, the exact cost-aware trees give the **cheapest trees by a wide margin**, at a clear **accuracy cost on datasets that need deep trees** (results in §4).
+
+---
+
+## 1. What was implemented
+
+| Module | Content |
+|---|---|
+| `costtree/objective.py` | The objective J, computed **exactly in integer units** (§2.3b). An independent evaluator, and J-optimal pruning. |
+| `costtree/optimal.py` | Exact MurTree-style search for J: cache keyed on the set of examples at a node, upper-bound pruning, three families of lower bounds, dynamic child ordering, optional greedy warm start. |
+| `costtree/depth2.py` | MurTree's specialised depth-2 solver (frequency counts), extended to J. The counts of the larger child are obtained by subtraction. |
+| `costtree/greedy.py` | ZG's Algorithm 1, Z = (B + E + λ·D)/c, vectorised over all tests. Also the classic impurity greedy (C4.5-style). A `compat='zg_code'` mode reproduces the authors' released code **exactly**. |
+| `costtree/hybrid.py` | Part 3: greedy top levels, exact depth-≤3 subtrees at the frontier, (1+ε) cost acceptance. |
+| `costtree/data.py`, `baselines.py` | OpenML loading, ZG's binarisation (5 k-means bins + one-hot, fitted on the training split only), row merging, costs, CART wrapper. |
+| `tests/` | 208 tests (§3). |
+| `experiments/` | Experiment driver and analysis (§4). |
+
+Every model exposes `fit`, `predict`, `predict_proba`, `expected_cost(X)`, `n_nodes`, `depth`.
+
+The objective, for a tree T on training data D:
+
+    J(T) = Σ_x [ 1{T misclassifies x} + β·c(T,x) ] + α·#splits,   depth ≤ d, every leaf ≥ m examples
+
+Dividing by N gives J/N = error rate + β·(expected test cost) + (α/N)·#splits. So β is the accuracy we are willing to give up for one unit of expected cost.
+
+**Reference code.** Both repositories could be cloned.
+- MurTree (C++) was compiled with MinGW. Two include fixes were needed for a modern GCC. It reproduces the README's sanity value (anneal: 91 errors).
+- ZG's Python code runs once its unused `incense` import is stubbed.
+
+Both serve as test oracles.
+
+## 2. Which theoretical claims held, and which needed fixing
+
+Full proofs and counterexamples are in [`notes/derivation.md`](notes/derivation.md). Summary:
+
+### 2.1 The recursion and caching — **holds**
+J splits cleanly over the two children, because a split on f at a node with examples D charges exactly β·c(f)·|D| + α. The recursion
+
+    J(D,d) = min{ leaf(D),  min_{f: |D(f)|,|D(¬f)| ≥ m} β·c(f)·|D| + α + J(D(¬f), d−1) + J(D(f), d−1) }
+
+is exact, and it depends only on (examples at the node, remaining depth). So MurTree's dataset cache is valid.
+
+*Caveat we discovered.* This relies on **costs per binary test**, which is what ZG's code does.
+If a cost belonged to the original attribute and were paid once per path (e.g. measuring *age* once reveals all of its one-hot bins), J would depend on the path, and the cache key would need the set of attributes already paid for.
+
+### 2.2 The depth-2 solver — **holds**
+Every new term (`c(g)`, `|D(¬f)|`, `|D(f)|`, and the feasibility weights `|D(±f,±g)|`) is a constant or a sum of the per-class pair counts MurTree already computes. A leaf becomes one more option in each minimum.
+
+### 2.3 Lower bounds — **one claim false, one subtle**
+**(a) Similarity bound `J(D_old) − |D_out|(1 + β·d·c_max)`: false for m ≥ 2.**
+- The "removing examples" step holds for every m. Adding examples to the optimal tree for D_same only enlarges its leaves.
+- The "adding examples cannot lower J" step **fails**. With one feature and m = 2:
+  - D = {(f=0,y=0), (f=0,y=0), (f=1,y=1)} has J = 1, because the split would leave a leaf of size 1;
+  - adding (f=1,y=1) makes a perfect split feasible, so J = 0.
+  - So the bound claims 1 ≤ 0.
+- Adding *one* example can lower J by about m − 1, so no per-example correction can repair it.
+
+**Corrected bound used:** `lb(D_old) − |D_out|·(1 + β·C_d)`, where C_d is the sum of the d largest costs (tighter than d·c_max). It is enabled only when **m = 1, or D_new ⊆ D_old** (then the faulty step is not needed). It also works with a stored *lower bound* of D_old, not only its optimum.
+
+**(b) MurTree's "search failed under UB ⇒ J ≥ UB + 1" assumes integer objectives.** With real α and β it is unsound.
+Fix: α and β are rounded to 10⁻⁶ and J is computed in integer micro-units. This makes the rule exact. It also removes floating-point ties from the brute-force comparison.
+MurTree's refined bound (RLB) uses the recursion on the same dataset, so it carries over for every m.
+
+### 2.4 The hybrid's (1+ε) guarantee — **the inequality holds, the interpretation needs care**
+Only subtrees below the frontier change, and each accepted one costs at most (1+ε) times the greedy subtree it replaces. Hence
+
+    c(hybrid) ≤ c(greedy) + ε·(cost paid below the frontier) ≤ (1+ε)·c(greedy) ≤ (1+ε)·O(log n)·C*_NGI.
+
+But:
+1. **The hybrid is not a solution of ZG's problem (NGI).** Its leaves can be impure and large. So this bounds its *cost* against the optimum of a stricter problem. It is not an approximation ratio, and it says nothing about accuracy. A single leaf (cost 0) satisfies it too.
+2. **It holds on the training distribution only.**
+3. **The reference must be the complete greedy tree**, not one truncated at the frontier.
+
+The test suite and every experimental configuration check the inequality (§4.4).
+
+### 2.5 Warm start — **needed a fix**
+ZG's tree is generally deeper than d, and its stopping rule θ is *not* a minimum leaf size. So its J can lie *below* the constrained optimum, and using it as an upper bound would cut off the true answer.
+
+Fix: run the same greedy rule under the exact problem's constraints (depth ≤ d, children ≥ m), and prune it J-optimally. That tree's J is a valid upper bound, and the result is provably unchanged. A test checks this.
+
+### 2.6 Two discrepancies between ZG's paper and its released code
+1. **Discrimination term.** The code computes `ig = h(S) − Σ_v p(S^v)·h(S^v)` with unconditional child probabilities. That rescales λ by p(S) below the root.
+2. **Useless tests.** Because of (1), a test that **does not split the node** gets a positive score, so the code sometimes pays for a test that does nothing (we observed it at nodes with 3 objects).
+
+We implement the paper's formula. The compat mode reproduces the code and matches it tree-for-tree (§3).
+
+## 3. Verification (tests must pass before experiments)
+
+`python -m pytest tests` gives **208 passed**. With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
+
+| Test | What it establishes |
+|---|---|
+| **Brute force** (`test_optimal.py`) | On 150 random instances (≤ 12 rows, ≤ 5 features, depth ≤ 3, 2–3 classes, unit or random costs, α ∈ {0, 0.5, 2}, β ∈ {0, 0.05, 0.3}, m ∈ {1, 2, 3}), every combination of solver components (plain DP / depth-2 solver / bounds / similarity bound / warm start) returns **exactly** the brute-force optimum. The brute force enumerates trees explicitly and evaluates J example by example, independently of the DP. The full (α, β, m, d) grid is also checked on fixed instances. |
+| **Sanity limits** | β = α = 0, m = 1 equals minimum misclassification. Huge β or α gives a single leaf. With unit costs, the β term equals β·N·(average depth). |
+| **MurTree oracle** | On 12 random datasets and depths 2–4, our errors-only optimum equals the **original MurTree binary**'s. |
+| **Bounds** (`test_bounds.py`) | The corrected similarity bound never exceeds the true optimum on 4,500 random (D_old, D_new) pairs (m = 1, 2, 3). The cheap bound passes on 2,000 subproblems. **Every cache entry** (DL8.5/RLB bounds and exact values) from 150 full searches passes, with more than 1,000 entries checked. The brief's bound is confirmed to fail, both on the counterexample and on random data with m ≥ 2. |
+| **ZG oracle** (`test_greedy.py`) | Our compat mode builds **the same tree** as the authors' code, with the same expected cost (entropy and Gini, λ ∈ {0, 5, 50}, unit and random costs, 2 and 3 classes), and the same trees on breast-w. On tic-tac-toe the trees match except at **exact mathematical ties**: e.g. two tests scoring exactly 1/670, which their loop-based arithmetic separates by rounding noise. The test verifies that each divergence is such a tie. |
+| **Hybrid** (`test_hybrid.py`) | Expected cost ≤ (1+ε)·greedy (and the sharper form) for ε ∈ {0, 0.1, 1}. Accepted replacements always lower J. |
+
+## 4. Experiments
+
+### 4.1 Setup
+
+| dataset | examples | binary features | positive rate | train rows (distinct) | notes |
+|---|---|---|---|---|---|
+| tic-tac-toe | 958 | 27 | 34.7% | 670 (670) | |
+| breast-cancer-wisconsin | 699 | 45 | 34.5% | 489 (242) | |
+| spambase | 4,601 | 285 | 39.4% | 3,220 (2,422) | depth ≤ 3 in the grid (§4.5) |
+| bank-marketing | 45,211 | 76 | 11.7% | 31,647 (24,299) | |
+| default-credit-card | 30,000 | 110 | 22.1% | 21,000 (11,631) | OpenML 42477, via its parquet file |
+| letter | 20,000 | 80 | 49.7% | 14,000 (9,627) | **binary: A–M vs N–Z**, all rows, no subsampling |
+
+**Protocol.**
+- **Splits:** stratified 70/10/20 train/validation/test, seeds 0–4.
+- **Binarisation:** ZG's scheme (categoricals one-hot, numerics into 5 k-means bins), **fitted on the training split only**. Duplicate training rows are merged with class counts, which is exact.
+- **Costs:** one cost per binary test, either *unit* (all 1) or *random* (integers 1–10, cost seed = 1000 + seed).
+- **Metrics:** "expected cost" is the mean, over test examples, of the summed costs of the tests on the example's path. ROC AUC uses leaf class frequencies.
+
+**Methods and grids.** Each method is tuned on the validation set over its own grid.
+
+| method | what it is | grid |
+|---|---|---|
+| CART | sklearn, Gini | d ∈ {2,3,4,∞} × ccp_α ∈ {0, 1e-4, 1e-3, 3e-3, 1e-2} |
+| C4.5 | entropy gain, θ = 0.005 stop | d ∈ {2,3,4,∞} |
+| EC4.5 (ZG) | Z = (B+E+λD)/c, θ = 0.005 | λ ∈ {1000, 300, 100, 30, 10, 3, 1, 0.3, 0} |
+| Optimal (errors) | our exact solver with α = β = 0, m = 1 (= MurTree) | d ∈ {2,3,4} |
+| **Optimal-J** | exact minimiser of J | d ∈ {2,3,4} × β ∈ {3e-4, 1e-3, 3e-3, 0.01, 0.03, 0.1} × α/N ∈ {0, 0.001} (0 only at d = 4) × m ∈ {1, ⌈0.005·N⌉} |
+| **Hybrid** | EC4.5 (λ tuned as above) + exact depth-3 subtrees below depth 1 or 2, ε = 0.1 | top ∈ {1,2} × β ∈ {0.003, 0.01, 0.03, 0.1} × α/N ∈ {0, 0.002, 0.01} × m |
+
+In total, 8,510 configurations were fitted.
+
+**Selection rule (the same for every method).** On validation data:
+1. keep every configuration within 1 point of the best validation accuracy;
+2. among those, take the one with the lowest validation expected cost;
+3. break ties by higher accuracy, then fewer nodes.
+
+This follows ZG's tuning philosophy: keep accuracy, cut cost. It is also the main lever on the results (§5).
+
+### 4.2 Main results
+
+The cell format is **test accuracy % / expected test cost**, as a mean over 5 seeds. **Bold** marks the lowest cost.
+- Full tables with standard deviations, AUC, #nodes, depth and time: [`results/summary_unit.md`](results/summary_unit.md), [`results/summary_random.md`](results/summary_random.md).
+- As images: [`figures/summary_unit.png`](figures/summary_unit.png), [`figures/summary_random.png`](figures/summary_random.png).
+
+**Unit costs** (expected cost = average number of tests per prediction)
+
+| dataset (majority-class acc.) | CART | C4.5 | EC4.5 (ZG) | Optimal (errors) | Optimal-J (ours) | Hybrid (ours) |
+|---|---|---|---|---|---|---|
+| tic-tac-toe (65.3) | 94.3 / 4.76 | 92.6 / 4.97 | 95.3 / 4.90 | 77.6 / 3.71 | 79.5 / **3.43** | 94.0 / 4.83 |
+| breast-w (65.5) | 93.9 / 3.06 | 93.7 / 3.16 | 94.0 / 3.73 | 92.7 / 2.20 | 92.9 / **1.69** | 94.1 / 2.38 |
+| spambase (60.6) | 87.8 / 7.10 | 88.6 / 14.32 | 88.5 / 11.11 | 84.4 / 3.00 | 84.0 / **2.56** | 87.1 / 7.15 |
+| bank-marketing (88.3) | 89.6 / 1.97 | 89.4 / 2.00 | 89.4 / 8.03 | 89.7 / 2.00 | 89.4 / **1.03** | 89.4 / 1.45 |
+| default-credit (77.9) | 80.9 / 1.38 | 80.9 / 2.00 | 80.2 / 8.57 | 80.9 / 2.00 | 80.9 / **1.23** | 80.7 / 2.13 |
+| letter (50.3) | 89.2 / 11.63 | 85.3 / 10.89 | 85.1 / 9.68 | 77.0 / 4.00 | 76.7 / **3.94** | 85.0 / 9.32 |
+
+**Random costs (1–10)**
+
+| dataset | CART | C4.5 | EC4.5 (ZG) | Optimal (errors) | Optimal-J (ours) | Hybrid (ours) |
+|---|---|---|---|---|---|---|
+| tic-tac-toe | 94.3 / 23.53 | 92.6 / 24.47 | 88.5 / 17.99 | 77.6 / 21.00 | 78.2 / **13.97** | 88.6 / 16.40 |
+| breast-w | 93.9 / 14.03 | 93.7 / 16.72 | 93.4 / 9.05 | 92.7 / 13.57 | 91.4 / **2.92** | 90.7 / 3.19 |
+| spambase | 87.8 / 37.08 | 88.6 / 78.56 | 87.4 / 33.86 | 84.4 / 15.66 | 83.9 / **10.50** | 86.6 / 17.57 |
+| bank-marketing | 89.6 / 10.99 | 89.4 / 10.00 | 89.2 / 25.35 | 89.7 / 11.16 | 89.3 / 3.10 | 88.7 / **2.60** |
+| default-credit | 80.9 / 8.91 | 80.9 / 13.87 | 80.2 / 28.60 | 81.0 / 11.20 | 80.6 / 4.07 | 80.1 / **3.30** |
+| letter | 89.2 / 62.34 | 85.3 / 57.64 | 82.7 / 26.77 | 77.0 / 19.76 | 76.5 / **16.71** | 82.8 / 26.52 |
+
+Paired per-seed differences for every (ours, reference) pair are in [`results/head_to_head.csv`](results/head_to_head.csv). The main ones:
+
+- **Optimal-J vs the errors-only optimal tree, at the same depths.** This isolates the effect of putting cost into the exact objective. Optimal-J is cheaper on average in all 12 (dataset, cost) settings, with mean cost ratios of 0.26–0.83 for random costs and 0.52–0.98 for unit costs. Mean accuracy changes by −1.3 to +1.9 points. On random costs the savings are large, because the errors-only tree ignores which tests are expensive.
+- **Optimal-J vs EC4.5.**
+  - The cost ratio is 0.11–0.82.
+  - Accuracy is equal or slightly better on bank and default (+0.0 to +0.6), 1–2 points lower on breast-w, and 3.5–16 points lower on spambase, letter and tic-tac-toe.
+- **Hybrid vs EC4.5.**
+  - The cost ratio is 0.10–0.99, and the hybrid is cheaper in 50 of 60 (seed, setting) pairs.
+  - Accuracy is within ±0.5 points in 8 of the 12 settings. The largest losses are breast-w random (−2.7), spambase (−0.9 / −1.4) and tic-tac-toe unit (−1.35).
+
+### 4.3 Accuracy vs cost as β varies
+
+![Pareto, unit costs](figures/pareto_unit.png)
+![Pareto, random costs](figures/pareto_random.png)
+
+Each line averages test accuracy and test cost over seeds for α = 0 and m = 1, as β goes from 0 (errors-only optimum) to 0.1. The gray markers are the tuned baselines. Three observations:
+
+1. **β behaves as intended.** It slides the exact tree from the most accurate depth-d tree towards a single leaf (cost 0, majority-class accuracy). The curves are concave on the four larger datasets: the first units of cost buy most of the accuracy.
+   - On bank-marketing and default-credit the d = 3/4 curves pass *above and to the left of* CART, C4.5 and EC4.5: Optimal-J dominates all three greedy baselines there.
+   - On breast-w and tic-tac-toe the lines are noisy, because the test sets have 140–190 examples and one example is 0.5–0.7 points.
+2. **Depth is the binding constraint on tic-tac-toe and letter.** Even at β = 0, depth-4 trees reach about 80% (tic-tac-toe) and about 77% (letter), against 85–95% for deep greedy trees. Cost-awareness cannot recover accuracy that the depth limit removes. This is the main **loss** of the exact approach (§5).
+3. **The hybrid bridges the two regimes.** At small β it accepts no replacement and *is* EC4.5. As β grows, it trades accuracy for cost along a curve close to the exact trees'. On tic-tac-toe, letter and spambase this is the only way we have to reach the accuracy of deep trees while controlling cost; the depth-≤ 4 exact trees cannot reach it.
+
+### 4.4 Hybrid: replacements and the (1+ε) guarantee on real data
+
+From [`results/hybrid_stats.csv`](results/hybrid_stats.csv), over 2,880 hybrid configurations:
+
+- The guarantee c_train(hybrid) ≤ (1+ε)·c_train(greedy) **held in every configuration**. The largest observed ratio was 1.0002, so accepted replacements are almost never *more* expensive than the greedy subtree. The smallest ratio was 0.02.
+- Replacements are frequent once α or β are not tiny:
+  - 71–100% of configurations replace at least one frontier subtree;
+  - on bank and default, every frontier subtree is replaced in every configuration.
+- The exact subtrees are much shallower than the greedy ones. On bank and default, the selected hybrid is essentially "the top split of EC4.5 + an exact depth-3 tree" (5–9 nodes instead of 500–900).
+- The guarantee is a training-set statement (§2.4). On the test set the hybrid's cost was also never above 1.1 × EC4.5's on average (ratio ≤ 0.99). But that is an empirical observation, not a theorem.
+
+### 4.5 Runtime
+
+![Runtime](figures/runtime.png)
+
+All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), with 3–4 experiment workers in parallel. They are only comparable **within one study**: the same machine was about 2× slower on a later day.
+
+**(a, b) Warm start (Part 2): no speed-up.** Each of 176 problems (depth 3 and 4; β ∈ {0.001, 0.01}; α/N ∈ {0, 0.001}; both m values; seed 0; both cost settings) was solved cold and then warm, back to back in one process. Data: [`results/warmstart.csv`](results/warmstart.csv).
+- The optimum was identical in all 176 pairs, as the corrected warm start guarantees (§2.5).
+- The greedy upper bound is good: its J is a median 0.7–30% above the optimum, depending on the dataset.
+- Yet the **number of search nodes falls by a median of only 0.1%**, at best by 32% (breast-w). The search time excluding the greedy fits falls by a median of 5%.
+- Total time, including the four greedy fits used as candidates, **rises** by a median of 18%. On bank, default and letter at depth 3 it rises 2.2–2.9×, because the greedy fits on 14–31k rows take longer than the exact search.
+- Why so little gain:
+  1. Most of the work happens in the depth-2 solver. It computes all pair counts whatever the upper bound, as in MurTree, so a bound only prunes at depth ≥ 3 nodes.
+  2. The cold search finds a near-optimal tree within its first few root splits anyway. MurTree's dynamic ordering and our cheap lower bound then do the pruning that a warm start would have done.
+
+**(c) Ablation (unit costs, seed 0; 120 s limit per fit).** Data: [`results/ablation.csv`](results/ablation.csv).
+
+| component removed | effect |
+|---|---|
+| depth-2 solver | **decisive.** Depth 3 on bank, default, letter and spambase goes from 1–6 s to >120 s. tic-tac-toe depth 4 goes from 0.8 s to 61–94 s. breast-w depth 4 goes from 1.4–2.3 s to >120 s. |
+| all lower bounds / only the similarity bound | no measurable gain: the time without bounds is 0.85–1.19× the time with them (median 0.94). Their bookkeeping costs as much as it saves once the depth-2 solver does the bulk of the work. Without the depth-2 solver, the bounds alone are *slower* than plain DP on the small datasets (8 s vs 4 s on tic-tac-toe at depth 3). |
+
+**Depth 4 and the BLAS lesson.**
+- Depth-4 fits in the main experiment run (median / max): tic-tac-toe 0.3 / 0.4 s, breast-w 0.5 / 0.7 s, letter 17.5 / 19 s, bank 26 / 32 s, default 31 / 44 s.
+- spambase (285 binary features) at depth 4 takes 12–13 minutes per fit (701 s at β = 0, 799 s at β = 0.003, about 29–30k search nodes, measured standalone; an earlier day's measurement was about 4.5 minutes). That is too slow for a 5-seed × 2-cost × 24-point grid, which is why spambase uses d ≤ 3.
+- A bug we found on the way: the frequency counts are many small matrix products, and numpy's default of 16 OpenBLAS threads made them **10–20× slower** (bank depth 3: 20 s instead of 2.8 s). In the first full run, this, most likely together with memory pressure (under 1 GB free), caused 7 spurious timeouts. The solver now caps BLAS at one thread during the search. The 7 affected runs and both runtime studies were re-run. Accuracy, cost, tree size and J do not depend on the fix: 12 result files re-run under it, and every hybrid configuration that completed in both runs, are bit-identical apart from timing.
+- Our solver is pure Python + numpy. The C++ MurTree binary solves the errors-only problem far faster. The comparison with it is for correctness only (§3), not speed.
+
+## 5. Honest comparison: where the combination wins and where it does not
+
+**Wins**
+- **Cheapest trees.** In every one of the 12 (dataset, cost) settings, one of our two methods has the lowest expected test cost: Optimal-J in 10 settings, the hybrid in 2. Against the cost-aware greedy baseline (EC4.5), Optimal-J is 1.2–9× cheaper (median about 3×).
+- **Cost-awareness inside the exact objective works.** At equal depth, Optimal-J is cheaper on average than the errors-only optimal tree in every setting, and usually much cheaper with non-uniform costs, at the same accuracy within noise.
+- **On "shallow" problems (bank, default) Optimal-J is the best trade-off outright:** greedy-level accuracy at a fraction of the cost and with 5–13 nodes.
+- **The hybrid keeps greedy accuracy and cuts cost.** It stays within about 1.5 points of EC4.5's accuracy in 11 of the 12 settings (the exception is breast-w random, −2.7), at 0.1–1.0× its cost. The (1+ε) cost bound held in all 2,880 configurations.
+
+**Losses and caveats**
+- **Depth ≤ 4 is a hard ceiling.** On tic-tac-toe (−15 points vs EC4.5 with unit costs), letter (−8) and spambase (−4.5), the exact trees cannot match deep greedy trees, whatever β is. This cost is real, and exact search beyond depth 4 was out of reach in Python.
+- **On the imbalanced datasets the selection rule favours trivial trees.** On bank (11.7% positives), many tiny trees sit within 1 point of the best accuracy, so the rule picks a depth-2 tree.
+  - Its AUC is low: 0.585 for Optimal-J against 0.87 for EC4.5.
+  - Our cost savings there are partly "the most accurate thing is almost the majority class".
+  - A cost-sensitive or AUC-based selection would change the picture. We kept one rule for all methods.
+- **Our methods were tuned over larger grids:** 48 configurations per run for the hybrid and 48–60 for Optimal-J, against 9 for EC4.5 and 4 for C4.5. Selecting on validation from more candidates is a mild advantage.
+- **The warm start (Part 2) does not deliver a speed-up** (§4.5). It is correct and costs little at depth 4, but we cannot claim the speed-up the brief hoped for.
+- **Costs are synthetic** (unit, or random per binary test), and they are paid per binary test (§2.1).
+- **Hybrid times exclude the EC4.5 fit it reuses** (0.02–2 s).
+
+## 6. What we would do with more time
+
+1. **Speed:** port the solver core (depth-2 counts, cache, recursion) to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
+2. **Better upper bounds where they matter.** Feed the greedy bound into the *depth-2 solver*, e.g. skip pair counts when the cheap bound exceeds the budget. That is where the time goes, so the warm start could help there.
+3. **Attribute-level costs** (pay once per original attribute) with the extended cache key from §2.1, which is closer to real medical-test costs. The decomposition needs the set of paid attributes in the state.
+4. **Selection by cost-sensitive risk** (or an expected-utility rule using β), instead of accuracy-then-cost. Report AUC-based selection for the imbalanced datasets.
+5. **Deeper hybrid:** search the frontier depth and exact depth jointly. Use the hybrid's tree as a warm start for a deeper exact search.
+6. **Real cost data** (e.g. the UCI medical datasets with published test costs) and more seeds for the small datasets, where one test example is 0.5–0.7 points.
+
+## 7. Reproducing
+
+```bash
+pip install -r requirements.txt          # Python 3.12
+python -m pytest tests                   # 208 tests (9 oracle tests skip without the env vars below)
+python experiments/run_experiments.py --jobs 3    # results/raw/<method>/*.csv, resumable
+python experiments/analyze.py                     # results/*.csv, results/summary_*.md, figures/*.png
+```
+
+- Datasets are downloaded from OpenML on first use and cached in `data_cache/`.
+- Oracle tests:
+  - set `MURTREE_EXE` to a compiled MurTree binary (github.com/MurTree/murtree);
+  - set `ZG_CODE_DIR` to a checkout of Zhang & Gionis' code.
+- All seeds are fixed. Re-running gives identical accuracy, cost and trees; times vary with the machine.
