@@ -256,6 +256,38 @@ All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), 
 - **Costs are synthetic** (unit, or random per binary test), and they are paid per binary test (§2.1).
 - **Hybrid times exclude the EC4.5 fit it reuses** (0.02–2 s).
 
+## H1: RIR's measured approximation gap
+
+**Question (H1).** How far is ZG's greedy (EC4.5 / RIR) from the cheapest tree in practice, compared with its O(log n) guarantee?
+
+**Measure.** For each EC4.5 configuration of the main experiment, the reference is the *cheapest exact tree with equal-or-better training accuracy*: among all Optimal-J and Optimal (errors) fits (depth ≤ 4) of the same seed and cost setting, the one with the lowest training expected cost. The gap is expected cost(EC4.5) / expected cost(reference), on the training split, where ZG's guarantee lives. It is put next to ln(n_train), the shape of the bound (whose constant is unspecified). Code: [`experiments/h1_gap.py`](experiments/h1_gap.py). Per-configuration rows: [`results/h1_gap.csv`](results/h1_gap.csv); summary: [`results/h1_gap_summary.csv`](results/h1_gap_summary.csv); figure: [`figures/h1_gap.png`](figures/h1_gap.png).
+
+"Selected λ" is the EC4.5 configuration chosen by the validation rule (§4.1), one per seed. "Seeds with a gap" counts seeds where some depth-≤4 exact tree reaches EC4.5's training accuracy; elsewhere the gap is undefined.
+
+| dataset | costs | ln n_train | seeds with a gap | gap, selected λ: median [min–max] | test-cost gap (median) | all λ: configs with a gap | all λ: median gap |
+|---|---|---|---|---|---|---|---|
+| tic-tac-toe | unit | 6.51 | 0/5 | – | – | 0/45 | – |
+| breast-w | unit | 6.19 | 1/5 | 1.15 | 1.13 | 8/45 | 1.46 |
+| spambase | unit | 8.08 | 0/5 | – | – | 4/45 | 3.04 |
+| bank-marketing | unit | 10.36 | 5/5 | 3.78 [2.34–7.75] | 3.77 | 25/45 | 7.80 |
+| default-credit | unit | 9.95 | 5/5 | 6.93 [5.48–6.96] | 6.93 | 24/45 | 6.90 |
+| letter | unit | 9.55 | 0/5 | – | – | 11/45 | 2.73 |
+| tic-tac-toe | random | 6.51 | 0/5 | – | – | 1/45 | 0.70 |
+| breast-w | random | 6.19 | 1/5 | 0.75 | 0.72 | 18/45 | 0.96 |
+| spambase | random | 8.08 | 0/5 | – | – | 0/45 | – |
+| bank-marketing | random | 10.36 | 5/5 | 3.73 [1.30–14.68] | 3.70 | 32/45 | 7.69 |
+| default-credit | random | 9.95 | 4/5 | 5.16 [2.75–9.43] | 5.19 | 30/45 | 5.76 |
+| letter | random | 9.55 | 0/5 | – | – | 13/45 | 1.19 |
+
+![H1 gap](figures/h1_gap.png)
+
+**What the gap looks like.**
+- Where it is defined for the selected λ (bank and default, 19 of 20 seeds), EC4.5 pays **1.3–14.7× (median 5.7×)** the training cost of the cheapest exact tree with at least its training accuracy. That is the same order as ln n ≈ 10, and one seed (bank, random costs, seed 1: 18.5 vs 1.26) exceeds it. Test-cost ratios agree to within 2%, so this is not overfitting of the cost.
+- This is **not a violation of ZG's theorem**. Their bound compares with the cheapest tree that *identifies* the classes (pure leaves), not with the cheapest tree of equal accuracy. On bank and default, EC4.5 grows depth 11–24 trees to separate noisy classes, while exact trees of depth 2–4 (median training cost 2.2) already reach the same training accuracy, only 1–4 points above the majority class. The measured gap mostly prices identification that buys no accuracy.
+- On the datasets that need deep trees (tic-tac-toe, spambase, letter, and 4 of 5 breast-w seeds), **no depth-≤4 exact tree reaches EC4.5's training accuracy**, so the gap is undefined there. H1 cannot be answered on these datasets from the existing runs.
+- Every number is a **lower bound** on the true gap: the reference is the cheapest tree in a finite (β, α, m, d) grid, capped at depth 4, not the true optimum min{cost : accuracy ≥ a}. The breast-w random value below 1 (0.75) shows this: there the grid simply lacks a cheap tree of that accuracy.
+- **Not done yet: the depth-capped comparison.** Running EC4.5 with max_depth ∈ {2, 3, 4} gives a like-for-like gap on every seed (Optimal (errors) at depth d is always a feasible reference). `python experiments/h1_gap.py --run-capped` does it on breast-w, bank and default, but it needs the OpenML datasets, which the session that wrote this section could not download.
+
 ## 6. What we would do with more time
 
 1. **Speed:** port the solver core (depth-2 counts, cache, recursion) to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
