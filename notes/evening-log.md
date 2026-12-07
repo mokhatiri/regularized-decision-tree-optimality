@@ -20,3 +20,23 @@ One entry per evening session on branch `evening-work`.
 - **Depth-capped EC4.5 (max_depth 2/3/4) was not run**: OpenML is blocked from the cloud session (proxy 403), and `data_cache/` is not in the repo. The code is ready: `python experiments/h1_gap.py --run-capped` on a machine with the data (breast-w, bank, default; 3 caps × 9 λ × 2 costs × 5 seeds, greedy only, should take minutes). It writes `results/raw/ec45_capped/` and the CSV, figure and summary pick it up; the REPORT table and text then need updating with the cap 2/3/4 rows.
 - A tighter reference (true min cost subject to accuracy ≥ a, e.g. a finer β sweep or a constrained solve) would turn the lower bounds into exact gaps.
 - REPORT §1/§3/§7 still say "208 tests"; the suite now has 217 (208 + 9 new).
+
+## Mon 7 Dec 2026 — evening 2/7: cost-sensitive model selection
+
+**Done**
+- `experiments/selection.py`: re-selects every method, per seed, from the existing candidate configurations (`results/all_configs.csv`, nothing refitted) under four extra rules, identical for all methods: (a) min validation error + β·expected cost for β ∈ {0.001, 0.01}; (b) max validation AUC s.t. validation cost ≤ k tests' worth (k ∈ {2, 4}; 5.5·k for random costs), falling back to the cheapest config and flagging it when nothing fits. The main `acc` rule is included for reference.
+- Outputs: `results/summary_selection_{acc,J_beta0.001,J_beta0.01,auc_budget2,auc_budget4}.md`, `results/selection_comparison.md` (bank + default, all rules side by side), `results/summary_selection.csv`, `results/selected_selection.csv`.
+- REPORT.md: new section "Cost-sensitive model selection" (before §6); §5 caveat, §6 item 4, §7 and the test counts updated.
+- `tests/test_selection.py`: 7 tests. Suite: 208 passed + 9 skipped before, 215 passed + 9 skipped after.
+
+**Key numbers (test set, mean of 5 seeds)**
+- bank unit, Optimal-J AUC: 0.585 (`acc`) → 0.741 (J β=0.001, cost 2.83) → 0.793 (AUC, 4-test budget, cost 2.90). EC4.5 0.87–0.90 at cost 8–9.5. At the same 4-test budget C4.5 reaches 0.857 and the hybrid 0.823.
+- bank random, Optimal-J AUC 0.620 → 0.711 (J 0.001) / 0.758 (budget 4); with J β=0.01 it picks the single leaf (cost 0, AUC 0.5).
+- default: AUC 0.66–0.73 for everyone under nearly every rule; little changes.
+- Our methods are cheapest in 11–12 of 12 settings under every rule but `auc_budget2` (9/12); Optimal-J / EC4.5 median cost ratio 0.30–0.42 under every rule.
+- Reading: the low AUC was mostly the selection rule, but error-optimal leaves do not rank well, so a depth-capped greedy tree beats Optimal-J on AUC at equal budget on bank.
+
+**Left open**
+- EC4.5 has no candidate under the budget on bank/default (λ alone cannot make it shallow): add depth-capped EC4.5 once `python experiments/h1_gap.py --run-capped` is run locally, then re-run `python experiments/selection.py`.
+- No figures for the selection rules (tables only).
+- A ranking-aware leaf objective for the imbalanced datasets is a possible follow-up (REPORT §6 item 4).

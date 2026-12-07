@@ -23,7 +23,7 @@
 | `costtree/greedy.py` | ZG's Algorithm 1, Z = (B + E + λ·D)/c, vectorised over all tests. Also the classic impurity greedy (C4.5-style). A `compat='zg_code'` mode reproduces the authors' released code **exactly**. |
 | `costtree/hybrid.py` | Part 3: greedy top levels, exact depth-≤3 subtrees at the frontier, (1+ε) cost acceptance. |
 | `costtree/data.py`, `baselines.py` | OpenML loading, ZG's binarisation (5 k-means bins + one-hot, fitted on the training split only), row merging, costs, CART wrapper. |
-| `tests/` | 208 tests (§3). |
+| `tests/` | 224 tests (§3). |
 | `experiments/` | Experiment driver and analysis (§4). |
 
 Every model exposes `fit`, `predict`, `predict_proba`, `expected_cost(X)`, `n_nodes`, `depth`.
@@ -97,7 +97,7 @@ We implement the paper's formula. The compat mode reproduces the code and matche
 
 ## 3. Verification (tests must pass before experiments)
 
-`python -m pytest tests` gives **208 passed**. With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
+`python -m pytest tests` gives **215 passed** (9 oracle tests skip). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
 
 | Test | What it establishes |
 |---|---|
@@ -250,7 +250,7 @@ All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), 
 - **On the imbalanced datasets the selection rule favours trivial trees.** On bank (11.7% positives), many tiny trees sit within 1 point of the best accuracy, so the rule picks a depth-2 tree.
   - Its AUC is low: 0.585 for Optimal-J against 0.87 for EC4.5.
   - Our cost savings there are partly "the most accurate thing is almost the majority class".
-  - A cost-sensitive or AUC-based selection would change the picture. We kept one rule for all methods.
+  - A cost-sensitive or AUC-based selection changes the picture partly: see "Cost-sensitive model selection" below. We kept one rule for all methods.
 - **Our methods were tuned over larger grids:** 48 configurations per run for the hybrid and 48–60 for Optimal-J, against 9 for EC4.5 and 4 for C4.5. Selecting on validation from more candidates is a mild advantage.
 - **The warm start (Part 2) does not deliver a speed-up** (§4.5). It is correct and costs little at depth 4, but we cannot claim the speed-up the brief hoped for.
 - **Costs are synthetic** (unit, or random per binary test), and they are paid per binary test (§2.1).
@@ -288,12 +288,68 @@ All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), 
 - Every number is a **lower bound** on the true gap: the reference is the cheapest tree in a finite (β, α, m, d) grid, capped at depth 4, not the true optimum min{cost : accuracy ≥ a}. The breast-w random value below 1 (0.75) shows this: there the grid simply lacks a cheap tree of that accuracy.
 - **Not done yet: the depth-capped comparison.** Running EC4.5 with max_depth ∈ {2, 3, 4} gives a like-for-like gap on every seed (Optimal (errors) at depth d is always a feasible reference). `python experiments/h1_gap.py --run-capped` does it on breast-w, bank and default, but it needs the OpenML datasets, which the session that wrote this section could not download.
 
+## Cost-sensitive model selection
+
+**Question.** §5 notes that on the imbalanced datasets the main selection rule (accuracy within 1 point of the best, then cheapest) picks near-majority trees, e.g. Optimal-J on bank-marketing with test AUC 0.585. How much of that is the rule, and do the conclusions survive a cost-sensitive rule?
+
+**Rules.** All are applied identically to every method, on validation data, to the configurations already computed in the main grid (`results/all_configs.csv`; nothing was refitted). Code: [`experiments/selection.py`](experiments/selection.py).
+
+| rule | definition |
+|---|---|
+| `acc` | the main rule (§4.1), for reference |
+| `J_beta0.001`, `J_beta0.01` | (a) minimise validation J/N = error rate + β · expected cost, with one evaluation β for all methods. For Optimal-J and the hybrid the training β is just another tuned hyperparameter. The α·#splits term is a regulariser and is left out. |
+| `auc_budget2`, `auc_budget4` | (b) maximise validation AUC subject to validation expected cost ≤ k tests' worth (k for unit costs, 5.5·k for random costs, 5.5 being the mean test cost). If none of a method's configurations fits, its cheapest one is taken and the seed is counted as over budget. |
+
+Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`results/summary_selection_<rule>.md`](results/); bank and default side by side: [`results/selection_comparison.md`](results/selection_comparison.md); per-seed choices: `results/selected_selection.csv`.
+
+**bank-marketing** (test set, mean of 5 seeds; accuracy % / AUC / expected cost)
+
+| method | `acc` | `J_beta0.001` | `J_beta0.01` | `auc_budget4` |
+|---|---|---|---|---|
+| *unit costs* | | | | |
+| C4.5 | 89.4 / 0.766 / 2.00 | 89.7 / 0.838 / 3.60 | 89.4 / 0.766 / 2.00 | 89.9 / 0.857 / 4.00 |
+| EC4.5 (ZG) | 89.4 / 0.871 / 8.03 | 89.9 / 0.900 / 9.48 | 89.8 / 0.881 / 8.12 | 89.0 / 0.864 / 8.00 † |
+| Optimal-J (ours) | 89.4 / 0.585 / 1.03 | 89.9 / 0.741 / 2.83 | 89.4 / 0.585 / 1.05 | 89.9 / 0.793 / 2.90 |
+| Hybrid (ours) | 89.4 / 0.741 / 1.45 | 90.0 / 0.798 / 2.36 | 89.5 / 0.746 / 1.54 | 89.9 / 0.823 / 3.28 |
+| *random costs* | | | | |
+| C4.5 | 89.4 / 0.766 / 10.00 | 89.4 / 0.766 / 10.00 | 89.4 / 0.766 / 10.00 | 89.5 / 0.837 / 18.75 |
+| EC4.5 (ZG) | 89.2 / 0.833 / 25.35 | 89.4 / 0.857 / 26.09 | 88.5 / 0.795 / 22.81 | 88.7 / 0.813 / 23.39 † |
+| Optimal-J (ours) | 89.3 / 0.620 / 3.10 | 89.7 / 0.711 / 6.21 | 88.3 / 0.500 / 0.00 | 89.9 / 0.758 / 9.26 |
+| Hybrid (ours) | 88.7 / 0.633 / 2.60 | 89.2 / 0.660 / 3.60 | 88.3 / 0.612 / 1.80 | 89.4 / 0.696 / 5.20 |
+
+**default-credit**
+
+| method | `acc` | `J_beta0.001` | `J_beta0.01` | `auc_budget4` |
+|---|---|---|---|---|
+| *unit costs* | | | | |
+| CART | 80.9 / 0.696 / 1.38 | 80.9 / 0.701 / 1.75 | 80.9 / 0.696 / 1.38 | 80.9 / 0.733 / 4.00 |
+| EC4.5 (ZG) | 80.2 / 0.690 / 8.57 | 80.5 / 0.717 / 9.25 | 80.4 / 0.709 / 8.70 | 79.7 / 0.657 / 8.54 † |
+| Optimal-J (ours) | 80.9 / 0.693 / 1.23 | 81.3 / 0.696 / 1.55 | 81.0 / 0.694 / 1.35 | 81.2 / 0.705 / 2.85 |
+| Hybrid (ours) | 80.7 / 0.706 / 2.13 | 81.3 / 0.709 / 2.57 | 81.1 / 0.712 / 2.39 | 81.2 / 0.714 / 2.47 |
+| *random costs* | | | | |
+| CART | 80.9 / 0.696 / 8.91 | 80.9 / 0.696 / 8.91 | 80.4 / 0.691 / 8.48 | 80.9 / 0.721 / 19.51 |
+| EC4.5 (ZG) | 80.2 / 0.717 / 28.60 | 80.0 / 0.704 / 26.88 | 79.5 / 0.688 / 24.89 | 79.7 / 0.695 / 25.21 † |
+| Optimal-J (ours) | 80.6 / 0.656 / 4.07 | 80.9 / 0.686 / 5.82 | 79.0 / 0.563 / 0.92 | 81.4 / 0.706 / 8.92 |
+| Hybrid (ours) | 80.1 / 0.633 / 3.30 | 80.6 / 0.666 / 5.06 | 79.5 / 0.593 / 2.53 | 80.8 / 0.683 / 6.36 |
+
+† EC4.5 is over budget: its λ grid has no tree under about 8 tests on bank/default with unit costs (0/5 seeds within budget), and only 2/5 (bank) and 1/5 (default) seeds fit with random costs. Its row is then its cheapest configuration, not a feasible one.
+
+**What changes.**
+- **The 0.585 AUC was mostly the rule.** With a small cost weight (β = 0.001) or an AUC objective under a 4-test budget, Optimal-J's bank AUC rises to 0.74–0.79 (unit) and 0.71–0.76 (random), at 0.4–0.6 points *higher* accuracy. Its cost rises with it (1.0 → 2.8–2.9 tests; 3.1 → 6.2–9.3 with random costs) but stays at 0.24–0.40 × EC4.5's.
+- **It does not close the AUC gap on bank.** EC4.5's deep trees keep the best AUC (0.86–0.90 with unit costs). More telling, at the *same* 4-test budget, a depth-capped C4.5 reaches 0.857, against 0.823 for the hybrid and 0.793 for Optimal-J. Optimal-J minimises errors, and on a 12%-positive dataset almost every error-optimal leaf predicts the majority class, so the tree is not built to rank. Its advantage is cost at a given accuracy, not ranking quality at a given cost.
+- **On default-credit the rule matters little.** All methods sit at AUC 0.66–0.73 under every rule except β = 0.01 with random costs. Under `auc_budget4`, Optimal-J and the hybrid are within 0.04 AUC of the best method (CART, which uses the whole budget), at 0.3–0.35 × EC4.5's cost.
+- **A large cost weight selects "test nothing".** With β = 0.01 and random costs, one average test (5.5) is worth 5.5 points of error, more than any split buys on bank: Optimal-J then picks the single leaf (cost 0, AUC 0.5, majority-class accuracy). That is the correct answer under that utility, which is why β has to come from the application.
+- **The cost ranking is robust.** One of our two methods is the cheapest in 11 or 12 of the 12 (dataset, cost) settings under every rule except `auc_budget2` (9 of 12; Optimal (errors) and C4.5 take the other 3). Optimal-J's median cost ratio to EC4.5 is 0.30–0.42 under every rule.
+- **On the deep datasets a budget narrows the accuracy gap.** With unit costs, the J rule at β = 0.001 changes almost nothing on tic-tac-toe, spambase and letter. Under a 4-test budget, CART and C4.5 lose their depth: Optimal-J is within 1 point of the best within-budget method on spambase and letter (unit costs), but tic-tac-toe stays 8 points behind CART (79.8 vs 87.7). Full numbers in the per-rule tables.
+
+**Caveat.** The budget rule is unfair to EC4.5 as gridded: λ alone cannot make it shallow. Depth-capped EC4.5 (`python experiments/h1_gap.py --run-capped`, not yet run, see H1) would give it feasible candidates under the budget, and should be added to this comparison when it is run.
+
 ## 6. What we would do with more time
 
 1. **Speed:** port the solver core (depth-2 counts, cache, recursion) to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
 2. **Better upper bounds where they matter.** Feed the greedy bound into the *depth-2 solver*, e.g. skip pair counts when the cheap bound exceeds the budget. That is where the time goes, so the warm start could help there.
 3. **Attribute-level costs** (pay once per original attribute) with the extended cache key from §2.1, which is closer to real medical-test costs. The decomposition needs the set of paid attributes in the state.
-4. **Selection by cost-sensitive risk** (or an expected-utility rule using β), instead of accuracy-then-cost. Report AUC-based selection for the imbalanced datasets.
+4. ~~**Selection by cost-sensitive risk**~~ done on the existing runs ("Cost-sensitive model selection"). Left: add depth-capped EC4.5 to the budget rule, and fit leaves for ranking (e.g. a weighted or AUC-aware leaf objective) on the imbalanced datasets.
 5. **Deeper hybrid:** search the frontier depth and exact depth jointly. Use the hybrid's tree as a warm start for a deeper exact search.
 6. **Real cost data** (e.g. the UCI medical datasets with published test costs) and more seeds for the small datasets, where one test example is 0.5–0.7 points.
 
@@ -301,9 +357,10 @@ All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), 
 
 ```bash
 pip install -r requirements.txt          # Python 3.12
-python -m pytest tests                   # 208 tests (9 oracle tests skip without the env vars below)
+python -m pytest tests                   # 224 tests (9 oracle tests skip without the env vars below)
 python experiments/run_experiments.py --jobs 3    # results/raw/<method>/*.csv, resumable
 python experiments/analyze.py                     # results/*.csv, results/summary_*.md, figures/*.png
+python experiments/selection.py                   # results/summary_selection_*.md (cost-sensitive selection rules)
 ```
 
 - Datasets are downloaded from OpenML on first use and cached in `data_cache/`.
