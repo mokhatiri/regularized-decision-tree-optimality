@@ -20,10 +20,18 @@ the subtree needs only these counts plus constants:
 
 so the best left/right child of every root f is found independently, in
 O(|F|^2) vectorised work (notes/derivation.md, Claim 2).
+
+Two backends compute the same integers and pick the same tree:
+  * "python": numpy (BLAS matrix products + vectorised minimisation);
+  * "numba":  costtree._numba_kernels (sparse pair counting + one fused loop),
+    used when numba is installed, unless disabled with the environment variable
+    COSTTREE_NUMBA=0 or OptimalTree(use_numba=False).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+import os
 
 import numpy as np
 
@@ -31,6 +39,22 @@ from .objective import SCALE, Objective
 from .tree import Node
 
 INF = np.int64(2**61)
+
+try:
+    from . import _numba_kernels as _nb
+    NUMBA_AVAILABLE = True
+except ImportError:          # numba not installed: pure numpy path only
+    _nb = None
+    NUMBA_AVAILABLE = False
+
+
+def resolve_use_numba(use_numba=None) -> bool:
+    """None = use numba if it is installed and COSTTREE_NUMBA is not "0"."""
+    if use_numba is None:
+        return NUMBA_AVAILABLE and os.environ.get("COSTTREE_NUMBA", "1") != "0"
+    if use_numba and not NUMBA_AVAILABLE:
+        raise ImportError("use_numba=True but numba is not installed")
+    return bool(use_numba)
 
 
 @dataclass
@@ -56,6 +80,24 @@ def pair_counts(Xf: np.ndarray, C: np.ndarray, rows: np.ndarray) -> PairCounts:
     fq2 = np.stack([(Xs * Cs[:, [y]]).T @ Xs for y in range(C.shape[1])])
     as_int = lambda a: np.rint(a).astype(np.int64)
     return PairCounts(as_int(tot), as_int(fq1), as_int(fq2))
+
+
+class SparseRows:
+    """CSR form of the merged binary matrix, for the numba pair counter."""
+
+    def __init__(self, X: np.ndarray, C: np.ndarray):
+        self.indptr, self.indices = _nb.to_csr(X)
+        self.C = np.ascontiguousarray(C, dtype=np.int64)
+        self.n_features = X.shape[1]
+
+    def pair_counts(self, rows: np.ndarray) -> PairCounts:
+        return PairCounts(*_nb.pair_counts_kernel(self.indptr, self.indices, self.C,
+                                                  np.ascontiguousarray(rows), self.n_features))
+
+    def feature_class_counts(self, rows: np.ndarray) -> np.ndarray:
+        """(F, k) class counts of D(f) for every feature f."""
+        return _nb.feature_class_counts_kernel(self.indptr, self.indices, self.C,
+                                               np.ascontiguousarray(rows), self.n_features)
 
 
 def _errors(a: np.ndarray) -> np.ndarray:
@@ -86,12 +128,14 @@ def _best_child(child_counts, child_weight, leaf_counts, obj: Objective):
     return np.where(use_split, v_split, leaf_val), np.where(use_split, g_best, -1)
 
 
-def solve_depth2(counts: PairCounts, depth: int, obj: Objective):
+def solve_depth2(counts: PairCounts, depth: int, obj: Objective, use_numba: bool = False):
     """Exact optimum of J over trees of depth <= `depth` (1 or 2).
 
     Returns (J_int, Node).  No upper bound is needed: this is cheap and exact.
     """
     assert depth in (1, 2)
+    if use_numba:
+        return _solve_depth2_numba(counts, depth, obj)
     tot, fq1, fq2 = counts.tot, counts.fq1, counts.fq2
     W = int(tot.sum())
     F1 = fq1.T                                   # (k, F): class counts of D(f)
@@ -134,3 +178,30 @@ def solve_depth2(counts: PairCounts, depth: int, obj: Objective):
             left, right = Node(counts=F0[:, f].copy()), Node(counts=F1[:, f].copy())
         best_tree = Node(counts=tot.copy(), feature=f, left=left, right=right)
     return int(best_value), best_tree
+
+
+def _solve_depth2_numba(counts: PairCounts, depth: int, obj: Objective):
+    """Same result as the numpy path of solve_depth2 (value and tree)."""
+    tot, fq1, fq2 = counts.tot, counts.fq1, counts.fq2
+    leaf_value = obj.leaf_value(tot)
+    value, f, lg, rg = _nb.solve_depth2_kernel(
+        tot, np.ascontiguousarray(fq1), np.ascontiguousarray(fq2), obj.costs,
+        obj.a, obj.b, SCALE, obj.min_leaf, depth, int(INF), leaf_value)
+    if f < 0:
+        return int(leaf_value), Node(counts=tot.copy())
+    F1 = fq1[f].copy()                     # class counts of D(f)
+    F0 = tot - F1                          # class counts of D(not f)
+
+    def side(g, cnt_side, present):
+        if g < 0:
+            return Node(counts=cnt_side.copy())
+        if present:                        # f = 1: g = 1 / g = 0
+            c1 = fq2[:, f, g].copy()
+            c0 = F1 - c1
+        else:                              # f = 0: g = 1 / g = 0
+            c1 = fq1[g] - fq2[:, f, g]
+            c0 = tot - F1 - fq1[g] + fq2[:, f, g]
+        return Node(counts=cnt_side.copy(), feature=g, left=Node(counts=c0), right=Node(counts=c1))
+
+    left, right = side(int(lg), F0, False), side(int(rg), F1, True)
+    return int(value), Node(counts=tot.copy(), feature=int(f), left=left, right=right)

@@ -33,7 +33,7 @@ import numpy as np
 from threadpoolctl import threadpool_limits
 
 from .data import merge_rows
-from .depth2 import pair_counts, solve_depth2
+from .depth2 import _nb, SparseRows, pair_counts, resolve_use_numba, solve_depth2
 from .objective import SCALE, Objective
 from .tree import Node, TreeModel
 
@@ -53,7 +53,7 @@ class _Solver:
     """Holds the merged data and the caches for one `fit` call."""
 
     def __init__(self, Xu, Cu, obj: Objective, use_depth2=True, use_bounds=True,
-                 use_similarity_lb=True, deadline=None):
+                 use_similarity_lb=True, deadline=None, use_numba=False):
         self.X = Xu
         self.Xf = Xu.astype(np.float64)            # for exact BLAS frequency counts
         self.C = Cu
@@ -68,6 +68,23 @@ class _Solver:
         self.cache: dict = {}
         self.similar: dict = {}                    # depth -> [(rows, lb), ...] (<= 2)
         self.stats = Counter()
+        self.use_numba = use_numba
+        self.sparse = SparseRows(Xu, Cu) if use_numba else None
+        if use_numba:                              # contiguous int64 for the kernels
+            self.C = self.sparse.C
+            self.irr = np.ascontiguousarray(self.irr, dtype=np.int64)
+
+    def class_counts(self, rows):
+        """Class counts of the merged rows `rows` (= C[rows].sum(axis=0))."""
+        if self.use_numba:
+            return _nb.class_counts_kernel(self.C, rows)
+        return self.C[rows].sum(axis=0)
+
+    def pair_counts(self, rows):
+        """Depth-2 frequency counts of `rows` (numba or numpy backend)."""
+        if self.use_numba:
+            return self.sparse.pair_counts(rows)
+        return pair_counts(self.Xf, self.C, rows)
 
     # ------------------------------------------------------------------
     # Lower bounds
@@ -76,7 +93,8 @@ class _Solver:
         """(leaf value, lower bound on any tree that splits)."""
         leaf_val = self.obj.leaf_value(counts)
         split_lb = (self.obj.a + self.obj.b * self.c_min * int(counts.sum())
-                    + SCALE * int(self.irr[rows].sum()))
+                    + SCALE * int(_nb.subset_sum_kernel(self.irr, rows) if self.use_numba
+                                  else self.irr[rows].sum()))
         return leaf_val, split_lb
 
     def lower_bound(self, rows, d) -> int:
@@ -86,7 +104,7 @@ class _Solver:
             return entry.lb
         if not self.use_bounds:
             return 0
-        leaf_val, split_lb = self._cheap_bound(rows, self.C[rows].sum(axis=0))
+        leaf_val, split_lb = self._cheap_bound(rows, self.class_counts(rows))
         return min(leaf_val, split_lb)
 
     def _similarity_lb(self, rows, d) -> int:
@@ -121,7 +139,7 @@ class _Solver:
         if self.deadline is not None and time.perf_counter() > self.deadline:
             raise SolveTimeout
         self.stats["calls"] += 1
-        counts = self.C[rows].sum(axis=0)
+        counts = self.class_counts(rows)
         leaf_val = self.obj.leaf_value(counts)
         if d == 0 or counts.sum() < 2 * self.obj.min_leaf:          # cannot split
             return (leaf_val, Node(counts=counts)) if leaf_val <= ub else None
@@ -152,8 +170,8 @@ class _Solver:
 
         if use_d2:                                                     # MurTree Sec. 4.3
             self.stats["depth2_calls"] += 1
-            pc = counts_fn() if counts_fn is not None else pair_counts(self.Xf, self.C, rows)
-            value, tree = solve_depth2(pc, d, self.obj)
+            pc = counts_fn() if counts_fn is not None else self.pair_counts(rows)
+            value, tree = solve_depth2(pc, d, self.obj, self.use_numba)
             self.cache[key] = CacheEntry(lb=value, value=value, tree=tree)
             return (value, tree) if value <= ub else None
 
@@ -166,13 +184,16 @@ class _Solver:
         obj = self.obj
         W = int(counts.sum())
         Xs = self.X[rows]
-        right_counts = np.rint(self.Xf[rows].T @ self.C[rows].astype(np.float64)).astype(np.int64)
         # right_counts[f] = class counts of D(f)  (exact: BLAS on integer-valued floats)
+        if self.use_numba:
+            right_counts = self.sparse.feature_class_counts(rows)
+        else:
+            right_counts = np.rint(self.Xf[rows].T @ self.C[rows].astype(np.float64)).astype(np.int64)
         right_w = right_counts.sum(axis=1)
 
         best_val, best_tree = leaf_val, Node(counts=counts)        # a leaf is always feasible
         rlb = None                                                  # refined lower bound (Eq. 16)
-        lazy_parent = _LazyCounts(lambda: pair_counts(self.Xf, self.C, rows))
+        lazy_parent = _LazyCounts(lambda: self.pair_counts(rows))
         child_d2 = self.use_depth2 and d - 1 in (1, 2)
 
         for f in range(Xs.shape[1]):
@@ -191,7 +212,7 @@ class _Solver:
             if child_d2:
                 small_is_R = wR <= wL
                 small = rows_R if small_is_R else rows_L
-                small_cnt = _LazyCounts(lambda s=small: pair_counts(self.Xf, self.C, s))
+                small_cnt = _LazyCounts(lambda s=small: self.pair_counts(s))
                 big_cnt = _LazyCounts(lambda sc=small_cnt: lazy_parent() - sc())
                 cnt_fn = {True: small_cnt, False: big_cnt} if small_is_R else {True: big_cnt, False: small_cnt}
 
@@ -273,12 +294,15 @@ class OptimalTree(TreeModel):
                          per lambda in `warm_start_lams`; derivation Sec. 5).
     greedy_params      : extra kwargs for those GreedyTrees (e.g. criterion).
     time_limit         : seconds; raises SolveTimeout when exceeded.
+    use_numba          : depth-2 solver backend.  None (default) = numba if it is
+                         installed and COSTTREE_NUMBA != "0"; False = pure numpy.
+                         Both give the same J and the same tree (tests/test_numba.py).
     """
 
     def __init__(self, max_depth=3, alpha=0.0, beta=0.0, min_leaf=1,
                  use_depth2=True, use_bounds=True, use_similarity_lb=True,
                  warm_start=False, warm_start_lams=(0.0, 1.0, 10.0, 100.0),
-                 greedy_params=None, time_limit=None):
+                 greedy_params=None, time_limit=None, use_numba=None):
         self.max_depth = max_depth
         self.alpha = alpha
         self.beta = beta
@@ -290,6 +314,7 @@ class OptimalTree(TreeModel):
         self.warm_start_lams = warm_start_lams
         self.greedy_params = greedy_params or {}
         self.time_limit = time_limit
+        self.use_numba = use_numba
 
     def fit(self, X, y, costs=None, upper_bound: Optional[int] = None):
         """`upper_bound` (integer J units) must be the J of some feasible tree."""
@@ -301,8 +326,10 @@ class OptimalTree(TreeModel):
         self.objective_function_ = obj
         Xu, Cu = merge_rows(X, y_enc, len(self.classes_))
 
+        self.use_numba_ = resolve_use_numba(self.use_numba)
         solver = _Solver(Xu, Cu, obj, self.use_depth2, self.use_bounds, self.use_similarity_lb,
-                         deadline=None if self.time_limit is None else t0 + self.time_limit)
+                         deadline=None if self.time_limit is None else t0 + self.time_limit,
+                         use_numba=self.use_numba_)
         rows = np.arange(Xu.shape[0], dtype=np.int32)      # int32: smaller cache keys
         ub = obj.leaf_value(Cu.sum(axis=0))                 # a single leaf is feasible
         self.warm_start_value_ = None

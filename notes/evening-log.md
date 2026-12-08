@@ -40,3 +40,21 @@ One entry per evening session on branch `evening-work`.
 - EC4.5 has no candidate under the budget on bank/default (λ alone cannot make it shallow): add depth-capped EC4.5 once `python experiments/h1_gap.py --run-capped` is run locally, then re-run `python experiments/selection.py`.
 - No figures for the selection rules (tables only).
 - A ranking-aware leaf objective for the imbalanced datasets is a possible follow-up (REPORT §6 item 4).
+
+## Tue 8 Dec 2026 — evening 3/7: Numba depth-2 solver (REPORT §6 item 1)
+
+**Done**
+- Profiled `OptimalTree` on bank-sized data (depth 4, β = 0.003, 29 s): `depth2.pair_counts` 61%, per-node `C[rows].sum` / cheap-bound bookkeeping ~15%, `solve_depth2` ~10%, the rest Python recursion.
+- `costtree/_numba_kernels.py`: sparse pair counting (each merged row adds to the pairs of its active features only), fused (f, g) minimisation with the numpy path's exact tie-breaking, plus small kernels for per-node class counts and the irreducible-error sum. `depth2.SparseRows`, `solve_depth2(..., use_numba)`, `OptimalTree(use_numba=None)`: default = Numba if installed; `use_numba=False` or `COSTTREE_NUMBA=0` = pure numpy path. `numba>=0.61` added to requirements.txt (optional).
+- `tests/test_numba.py` (193 tests): same J, same tree, same search stats as numpy on the 150 brute-force oracle instances × every solver variant, 40 larger random datasets (depth ≤ 4, 2–3 classes), kernel-level checks on 200 random count tables, the fallback flag, and the benchmark script. Suite: 215 passed + 9 skipped before, 408 passed + 9 skipped after.
+- `experiments/speedup.py` → `results/speedup.csv`; REPORT §4.5 "Numba backend" paragraph + table, §6 item 1, test counts in §1/§3/§7.
+
+**Key numbers** (synthetic stand-ins with the real training-split shape; 4-core Linux cloud box)
+- breast-w (489 × 45): depth 3 0.026 → 0.009 s (2.7×), depth 4 0.76 → 0.26 s (2.9×).
+- bank (31,647 × 76): depth 3 0.78 → 0.29 s (2.7×), depth 4 31.6 → 7.0 s (**4.5×**).
+- Numba compile: 2.5 s first time, ~0.1 s from cache afterwards.
+
+**Left open**
+- **Times are on synthetic data, not the real datasets**: OpenML (and GitHub raw) are blocked from the cloud session. On a machine with `data_cache/`: `pip install numba` then `python experiments/speedup.py` adds `data = real` rows to `results/speedup.csv`; update the REPORT §4.5 table with them.
+- The Python recursion (`solve`, `_general`, `lower_bound`, cache keys from `rows.tobytes()`) is now most of the remaining time; porting it is the next speed step (depth 5, spambase depth 4).
+- Numba was not tested on Windows / Python 3.12 here; if it fails to install there, the numpy path is used automatically and nothing else changes.

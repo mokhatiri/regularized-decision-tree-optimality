@@ -23,7 +23,7 @@
 | `costtree/greedy.py` | ZG's Algorithm 1, Z = (B + E + λ·D)/c, vectorised over all tests. Also the classic impurity greedy (C4.5-style). A `compat='zg_code'` mode reproduces the authors' released code **exactly**. |
 | `costtree/hybrid.py` | Part 3: greedy top levels, exact depth-≤3 subtrees at the frontier, (1+ε) cost acceptance. |
 | `costtree/data.py`, `baselines.py` | OpenML loading, ZG's binarisation (5 k-means bins + one-hot, fitted on the training split only), row merging, costs, CART wrapper. |
-| `tests/` | 224 tests (§3). |
+| `tests/` | 417 tests (§3). |
 | `experiments/` | Experiment driver and analysis (§4). |
 
 Every model exposes `fit`, `predict`, `predict_proba`, `expected_cost(X)`, `n_nodes`, `depth`.
@@ -97,7 +97,7 @@ We implement the paper's formula. The compat mode reproduces the code and matche
 
 ## 3. Verification (tests must pass before experiments)
 
-`python -m pytest tests` gives **215 passed** (9 oracle tests skip). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
+`python -m pytest tests` gives **408 passed** (9 oracle tests skip; 193 of the 408 check the Numba backend, §4.5). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
 
 | Test | What it establishes |
 |---|---|
@@ -235,7 +235,23 @@ All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), 
 - Depth-4 fits in the main experiment run (median / max): tic-tac-toe 0.3 / 0.4 s, breast-w 0.5 / 0.7 s, letter 17.5 / 19 s, bank 26 / 32 s, default 31 / 44 s.
 - spambase (285 binary features) at depth 4 takes 12–13 minutes per fit (701 s at β = 0, 799 s at β = 0.003, about 29–30k search nodes, measured standalone; an earlier day's measurement was about 4.5 minutes). That is too slow for a 5-seed × 2-cost × 24-point grid, which is why spambase uses d ≤ 3.
 - A bug we found on the way: the frequency counts are many small matrix products, and numpy's default of 16 OpenBLAS threads made them **10–20× slower** (bank depth 3: 20 s instead of 2.8 s). In the first full run, this, most likely together with memory pressure (under 1 GB free), caused 7 spurious timeouts. The solver now caps BLAS at one thread during the search. The 7 affected runs and both runtime studies were re-run. Accuracy, cost, tree size and J do not depend on the fix: 12 result files re-run under it, and every hybrid configuration that completed in both runs, are bit-identical apart from timing.
-- Our solver is pure Python + numpy. The C++ MurTree binary solves the errors-only problem far faster. The comparison with it is for correctness only (§3), not speed.
+- The solver is Python + numpy, with an optional Numba backend for the depth-2 solver (below). The C++ MurTree binary solves the errors-only problem far faster. The comparison with it is for correctness only (§3), not speed.
+
+**Numba backend for the depth-2 solver (added after the main run).**
+- *Profile* (bank-marketing-sized data, depth 4, β = 0.003, 29 s): pair counting (`depth2.pair_counts`) takes **61%** of the fit, the per-node numpy bookkeeping (`C[rows].sum`, cheap bounds) about 15%, the depth-2 minimisation 10%, the rest is the Python recursion.
+- *Change* (`costtree/_numba_kernels.py`): the binarised data is sparse (one 1 per bin group, about 18 ones in 76 columns on bank), so each merged row adds its class counts only to the pairs of its *active* features, O(n·nnz²) instead of dense O(n·F²·k) matrix products; the (f, g) minimisation is one fused loop with the same tie-breaking; per-node class counts and bounds skip the fancy-indexing copies. It is used when numba is installed. `OptimalTree(use_numba=False)` or `COSTTREE_NUMBA=0` gives the pure numpy path.
+- *Exactness* (`tests/test_numba.py`): both backends return **the same J, the same tree and the same search statistics** on the 150 brute-force oracle instances (every solver variant), on 40 larger random datasets up to depth 4, and kernel by kernel on 200 random count tables, including tie-heavy unit costs.
+- *Times* ([`results/speedup.csv`](results/speedup.csv); seed 0, unit costs, β = 0.003, α = 0, m = 1; median of 3 fits, 1 for bank depth 4; 4-core Linux cloud machine, so not comparable with the laptop times above). OpenML was unreachable from that machine, so these rows use **synthetic stand-ins with the real training-split shape** (same rows and binary features, one-hot bin groups, same positive rate), marked `data = synthetic`. Its numpy times are close to the real ones of the main run (bank depth 3: 0.78 s vs 0.9 s; depth 4: 32 s vs 26–30 s).
+
+| dataset (synthetic stand-in) | depth | numpy | Numba | speed-up |
+|---|---|---|---|---|
+| breast-w (489 × 45) | 3 | 0.026 s | 0.009 s | 2.7× |
+| breast-w | 4 | 0.76 s | 0.26 s | 2.9× |
+| bank (31,647 × 76) | 3 | 0.78 s | 0.29 s | 2.7× |
+| bank | 4 | 31.6 s | 7.0 s | **4.5×** |
+
+- Numba compiles once per machine: 2.5 s the first time, then about 0.1 s from its on-disk cache.
+- What is left: with the counts fast, the Python recursion (`solve`, `_general`, `lower_bound`, the cache keyed on `rows.tobytes()`) is now most of the time. Moving the whole search to Numba or C++ is the next step for depth 5 or spambase at depth 4 (§6 item 1). Real-data rows: run `python experiments/speedup.py` on a machine with the datasets; it adds `data = real` rows to the same CSV.
 
 ## 5. Honest comparison: where the combination wins and where it does not
 
@@ -346,7 +362,7 @@ Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`res
 
 ## 6. What we would do with more time
 
-1. **Speed:** port the solver core (depth-2 counts, cache, recursion) to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
+1. **Speed:** ~~depth-2 counts in Numba~~ done (§4.5, 2.7–4.5×). Left: port the cache and recursion to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
 2. **Better upper bounds where they matter.** Feed the greedy bound into the *depth-2 solver*, e.g. skip pair counts when the cheap bound exceeds the budget. That is where the time goes, so the warm start could help there.
 3. **Attribute-level costs** (pay once per original attribute) with the extended cache key from §2.1, which is closer to real medical-test costs. The decomposition needs the set of paid attributes in the state.
 4. ~~**Selection by cost-sensitive risk**~~ done on the existing runs ("Cost-sensitive model selection"). Left: add depth-capped EC4.5 to the budget rule, and fit leaves for ranking (e.g. a weighted or AUC-aware leaf objective) on the imbalanced datasets.
@@ -357,10 +373,11 @@ Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`res
 
 ```bash
 pip install -r requirements.txt          # Python 3.12
-python -m pytest tests                   # 224 tests (9 oracle tests skip without the env vars below)
+python -m pytest tests                   # 417 tests (9 oracle tests skip without the env vars below)
 python experiments/run_experiments.py --jobs 3    # results/raw/<method>/*.csv, resumable
 python experiments/analyze.py                     # results/*.csv, results/summary_*.md, figures/*.png
 python experiments/selection.py                   # results/summary_selection_*.md (cost-sensitive selection rules)
+python experiments/speedup.py                     # results/speedup.csv (Numba vs numpy backend, §4.5)
 ```
 
 - Datasets are downloaded from OpenML on first use and cached in `data_cache/`.

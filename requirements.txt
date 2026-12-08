@@ -9,3 +9,4 @@ pyarrow==23.0.1      # OpenML parquet fallback (default-credit-card)
 psutil==6.0.0        # peak-memory measurement in experiments
 pytest==9.0.3
 threadpoolctl==3.5.0
+numba>=0.61          # optional: fast depth-2 solver backend (tested with 0.68.1); without it the numpy path is used
