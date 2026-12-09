@@ -58,3 +58,22 @@ One entry per evening session on branch `evening-work`.
 - **Times are on synthetic data, not the real datasets**: OpenML (and GitHub raw) are blocked from the cloud session. On a machine with `data_cache/`: `pip install numba` then `python experiments/speedup.py` adds `data = real` rows to `results/speedup.csv`; update the REPORT §4.5 table with them.
 - The Python recursion (`solve`, `_general`, `lower_bound`, cache keys from `rows.tobytes()`) is now most of the remaining time; porting it is the next speed step (depth 5, spambase depth 4).
 - Numba was not tested on Windows / Python 3.12 here; if it fails to install there, the numpy path is used automatically and nothing else changes.
+
+## Wed 9 Dec 2026 — evening 4/7: depth-5 exact trees
+
+**Done**
+- **No real depth-5 results**: OpenML is still blocked from the cloud session (proxy 403 on api.openml.org / openml.org), and `data_cache/` is not in the repo. Everything below is ready to run on Mohammed's PC; no `results/depth5.csv` was produced here.
+- `experiments/depth5.py`: Optimal-J at depth 5 on breast-w (6 β × 2 m, α = 0), bank and default (β = 0.003 first, then 0.0003, m = 1), both costs, 5 seeds. 900 s limit per fit, 900 s budget per (dataset, costs, seed), 4 workers: worst case ≈ 75 min + a few min for breast-w. Timeouts / skipped fits are written as such. Outputs `results/raw/optimal_cost_d5/`, `results/depth5.csv`, `results/depth5_summary.csv` (Optimal-J selected from d ≤ 4 vs d ≤ 5 grids, EC4.5, best training accuracy, timeouts). `--calibrate` times synthetic stand-ins → `results/depth5_calibration.csv`.
+- `experiments/h1_gap.py`: adds depth-5 fits to the reference pool when present; writes `results/h1_gap_d4_vs_d5.csv` (gap with d ≤ 4 vs d ≤ 5 pool). Without depth-5 files its outputs are unchanged (checked: `results/h1_gap*.csv` identical).
+- **Solver memory fix** (`costtree/optimal.py`): cache keys are now 128-bit BLAKE2b digests of the row set instead of raw bytes. A depth-5 fit on default-sized data went past 8 GB before; now it peaks at 2.0 GB. Same J, tree and search stats (new test). `tests/test_bounds.py` cache-validity test uses raw keys via `_Solver.hash_keys = False`.
+- `tests/test_depth5.py`: 7 tests. Suite: 408 passed + 9 skipped before, 415 passed + 9 skipped after.
+- REPORT.md: depth-5 note in §4.2, H1 section bullet, §6 item 1, §7 commands, test counts.
+
+**Key numbers** (synthetic stand-ins, β = 0.003, unit costs, 4-core Linux, Numba)
+- breast-w: depth 4 0.24 s → depth 5 4.5 s; bank: 7.5 s → 219 s (326k search nodes, 0.75 GB); default: 18 s → 838 s (1.2M nodes, 2.0 GB).
+- From the existing main table, depth 5 can only change accuracy on breast-w among these three datasets (bank/default Optimal-J already matches EC4.5); the real depth ceiling (tic-tac-toe, spambase, letter) is not in this run.
+
+**Left open**
+- **Mohammed to run locally**: `pip install numba` then `python experiments/depth5.py` (≈75 min; `--jobs 3` if memory is tight), then `python experiments/h1_gap.py`. Then fill in REPORT §4.2 "Depth 5" and the H1 bullet with `results/depth5_summary.csv` and `results/h1_gap_d4_vs_d5.csv`.
+- Default at β = 0.0003 will mostly be skipped by the budget; tic-tac-toe and letter at depth 5 (where the accuracy gap actually is) are not covered.
+- Still pending from earlier evenings: `h1_gap.py --run-capped`, `speedup.py` real rows, `selection.py` rerun.

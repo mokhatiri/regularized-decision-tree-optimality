@@ -1,0 +1,9 @@
+data,dataset,depth,beta,m,n_train,n_features,status,time_s,time_limit_s,search_nodes,n_splits,process_peak_rss_gb,machine
+synthetic,breast-cancer-wisconsin,4,0.003,1,489,45,ok,0.24,900.0,2779,13,0.29,"Linux x86_64, 4 cpus, py 3.13.18"
+synthetic,breast-cancer-wisconsin,5,0.003,1,489,45,ok,4.48,900.0,47195,29,0.37,"Linux x86_64, 4 cpus, py 3.13.18"
+synthetic,breast-cancer-wisconsin,4,0.003,3,489,45,ok,0.22,900.0,2808,13,0.37,"Linux x86_64, 4 cpus, py 3.13.18"
+synthetic,breast-cancer-wisconsin,5,0.003,3,489,45,ok,4.54,900.0,49947,28,0.37,"Linux x86_64, 4 cpus, py 3.13.18"
+synthetic,bank-marketing,4,0.003,1,31647,76,ok,7.49,900.0,8492,6,0.37,"Linux x86_64, 4 cpus, py 3.13.18"
+synthetic,bank-marketing,5,0.003,1,31647,76,ok,219.32,900.0,326142,12,0.75,"Linux x86_64, 4 cpus, py 3.13.18"
+synthetic,default-credit-card,4,0.003,1,21000,110,ok,18.02,900.0,19967,6,0.75,"Linux x86_64, 4 cpus, py 3.13.18"
+synthetic,default-credit-card,5,0.003,1,21000,110,ok,838.32,900.0,1224477,14,2.02,"Linux x86_64, 4 cpus, py 3.13.18"

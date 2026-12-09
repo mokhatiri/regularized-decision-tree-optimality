@@ -122,6 +122,7 @@ def test_all_cached_lower_bounds_are_valid():
                         int(rng.choice([1, 2, 4])), rng.integers(1, 11, size=F))
         d = int(rng.integers(2, 5))
         s = _Solver(Xu, Cu, obj, use_depth2=bool(trial % 2))
+        s.hash_keys = False                   # keep the row sets readable in the cache keys
         rows = np.arange(len(Xu))
         s.solve(rows, d, obj.leaf_value(Cu.sum(axis=0)))
         for (key, dd), entry in s.cache.items():

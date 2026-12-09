@@ -23,7 +23,7 @@
 | `costtree/greedy.py` | ZG's Algorithm 1, Z = (B + E + λ·D)/c, vectorised over all tests. Also the classic impurity greedy (C4.5-style). A `compat='zg_code'` mode reproduces the authors' released code **exactly**. |
 | `costtree/hybrid.py` | Part 3: greedy top levels, exact depth-≤3 subtrees at the frontier, (1+ε) cost acceptance. |
 | `costtree/data.py`, `baselines.py` | OpenML loading, ZG's binarisation (5 k-means bins + one-hot, fitted on the training split only), row merging, costs, CART wrapper. |
-| `tests/` | 417 tests (§3). |
+| `tests/` | 424 tests (§3). |
 | `experiments/` | Experiment driver and analysis (§4). |
 
 Every model exposes `fit`, `predict`, `predict_proba`, `expected_cost(X)`, `n_nodes`, `depth`.
@@ -97,7 +97,7 @@ We implement the paper's formula. The compat mode reproduces the code and matche
 
 ## 3. Verification (tests must pass before experiments)
 
-`python -m pytest tests` gives **408 passed** (9 oracle tests skip; 193 of the 408 check the Numba backend, §4.5). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
+`python -m pytest tests` gives **415 passed** (9 oracle tests skip; 193 of the 415 check the Numba backend, §4.5). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
 
 | Test | What it establishes |
 |---|---|
@@ -184,6 +184,11 @@ Paired per-seed differences for every (ours, reference) pair are in [`results/he
 - **Hybrid vs EC4.5.**
   - The cost ratio is 0.10–0.99, and the hybrid is cheaper in 50 of 60 (seed, setting) pairs.
   - Accuracy is within ±0.5 points in 8 of the 12 settings. The largest losses are breast-w random (−2.7), spambase (−0.9 / −1.4) and tic-tac-toe unit (−1.35).
+
+**Depth 5 (prepared, not yet run on the real data).** [`experiments/depth5.py`](experiments/depth5.py) fits Optimal-J at depth 5 on breast-w (β ∈ BETAS × both m, α = 0: 12 fits per seed), bank and default (β = 0.003, then 0.0003, m = 1), both cost settings, 5 seeds, with a time limit per fit and a budget per (dataset, costs, seed); timeouts and skipped fits are recorded as such. It writes `results/depth5.csv` and `results/depth5_summary.csv`, which compares Optimal-J selected by the main rule from the d ≤ 4 grid with the same grid plus the depth-5 fits, next to EC4.5. The session that wrote it could not download the datasets (OpenML blocked), so **there are no depth-5 results on the real data yet**; the command is in §7.
+- What to expect, from the main table: on these three datasets the accuracy gap to EC4.5 is already small (bank and default: Optimal-J equal or +0.6 points; breast-w −1 to −2 points). Depth 5 can only matter for breast-w there. The datasets where depth ≤ 4 is the real ceiling (tic-tac-toe, spambase, letter: −4.5 to −16 points) are not in the depth-5 run: spambase is already too slow at depth 4, and tic-tac-toe and letter were left out to keep the run under 90 minutes.
+- Calibration on shape-matched synthetic stand-ins (4-core Linux machine, Numba backend, β = 0.003, unit costs; [`results/depth5_calibration.csv`](results/depth5_calibration.csv)): depth 5 takes 4.5 s on breast-w (×19 vs depth 4), 219 s on bank (×29) and 838 s on default (×47, 1.2 M search nodes). The real data has fewer distinct rows (bank 24k vs 32k, default 11.6k vs 21k), so real fits should be faster, but default at β = 0.0003 will mostly not fit in the budget.
+- Memory: the solver's cache was keyed on the raw bytes of each node's row set (up to 168 kB per key), which took a depth-5 fit on default-sized data past 8 GB. Keys are now 128-bit BLAKE2b digests (`_Solver._key`): the same fit peaks at 2.0 GB, and results are unchanged (same J, tree and search statistics as raw keys, `tests/test_depth5.py`; the bound-validity test still decodes raw keys).
 
 ### 4.3 Accuracy vs cost as β varies
 
@@ -302,6 +307,7 @@ All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), 
 - This is **not a violation of ZG's theorem**. Their bound compares with the cheapest tree that *identifies* the classes (pure leaves), not with the cheapest tree of equal accuracy. On bank and default, EC4.5 grows depth 11–24 trees to separate noisy classes, while exact trees of depth 2–4 (median training cost 2.2) already reach the same training accuracy, only 1–4 points above the majority class. The measured gap mostly prices identification that buys no accuracy.
 - On the datasets that need deep trees (tic-tac-toe, spambase, letter, and 4 of 5 breast-w seeds), **no depth-≤4 exact tree reaches EC4.5's training accuracy**, so the gap is undefined there. H1 cannot be answered on these datasets from the existing runs.
 - Every number is a **lower bound** on the true gap: the reference is the cheapest tree in a finite (β, α, m, d) grid, capped at depth 4, not the true optimum min{cost : accuracy ≥ a}. The breast-w random value below 1 (0.75) shows this: there the grid simply lacks a cheap tree of that accuracy.
+- **Depth 5 in the reference pool.** `h1_gap.py` now adds the depth-5 fits of `experiments/depth5.py` (when `results/raw/optimal_cost_d5/` exists) to the exact reference pool, and writes [`results/h1_gap_d4_vs_d5.csv`](results/h1_gap_d4_vs_d5.csv): seeds with a defined gap and the median gap with the d ≤ 4 pool and the d ≤ 5 pool side by side. A bigger pool can only lower the reference cost, so the gap can only grow or become defined; that is the direction in which the d ≤ 4 numbers above are lower bounds. **Not run yet** (no data in the cloud session): the table above is still the depth-≤4 one. What it can change: on bank and default the selected EC4.5 trees already have depth-2–4 references, so depth 5 can only add cheaper ones of equal accuracy (gap up); on breast-w (1 of 5 seeds defined) it may define the gap on more seeds.
 - **Not done yet: the depth-capped comparison.** Running EC4.5 with max_depth ∈ {2, 3, 4} gives a like-for-like gap on every seed (Optimal (errors) at depth d is always a feasible reference). `python experiments/h1_gap.py --run-capped` does it on breast-w, bank and default, but it needs the OpenML datasets, which the session that wrote this section could not download.
 
 ## Cost-sensitive model selection
@@ -362,7 +368,7 @@ Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`res
 
 ## 6. What we would do with more time
 
-1. **Speed:** ~~depth-2 counts in Numba~~ done (§4.5, 2.7–4.5×). Left: port the cache and recursion to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
+1. **Speed:** ~~depth-2 counts in Numba~~ done (§4.5, 2.7–4.5×). Depth 5 is now feasible on breast-w and bank but takes ~14 min per fit on default-sized data (§4.2, depth 5). Left: port the cache and recursion to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
 2. **Better upper bounds where they matter.** Feed the greedy bound into the *depth-2 solver*, e.g. skip pair counts when the cheap bound exceeds the budget. That is where the time goes, so the warm start could help there.
 3. **Attribute-level costs** (pay once per original attribute) with the extended cache key from §2.1, which is closer to real medical-test costs. The decomposition needs the set of paid attributes in the state.
 4. ~~**Selection by cost-sensitive risk**~~ done on the existing runs ("Cost-sensitive model selection"). Left: add depth-capped EC4.5 to the budget rule, and fit leaves for ranking (e.g. a weighted or AUC-aware leaf objective) on the imbalanced datasets.
@@ -373,11 +379,13 @@ Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`res
 
 ```bash
 pip install -r requirements.txt          # Python 3.12
-python -m pytest tests                   # 417 tests (9 oracle tests skip without the env vars below)
+python -m pytest tests                   # 424 tests (9 oracle tests skip without the env vars below)
 python experiments/run_experiments.py --jobs 3    # results/raw/<method>/*.csv, resumable
 python experiments/analyze.py                     # results/*.csv, results/summary_*.md, figures/*.png
 python experiments/selection.py                   # results/summary_selection_*.md (cost-sensitive selection rules)
 python experiments/speedup.py                     # results/speedup.csv (Numba vs numpy backend, §4.5)
+python experiments/depth5.py                      # results/depth5*.csv: Optimal-J at depth 5 (~75 min, 4 workers)
+python experiments/h1_gap.py                      # H1 gap, now with the depth-5 references
 ```
 
 - Datasets are downloaded from OpenML on first use and cached in `data_cache/`.

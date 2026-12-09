@@ -20,8 +20,14 @@ comparison, not a test of the theorem).
 Two reasons the measured gap is a LOWER bound on the true one:
   * the exact reference is the cheapest tree in a finite (beta, alpha, m, d)
     grid, not the true constrained optimum min{cost : acc >= a};
-  * the exact trees have depth <= 4, so a deeper, cheaper tree of the same
-    accuracy could exist (only relevant when the greedy tree is uncapped).
+  * the exact trees have depth <= 4 (<= 5 on breast-w, bank and default once
+    experiments/depth5.py has been run), so a deeper, cheaper tree of the
+    same accuracy could exist (only relevant when the greedy tree is uncapped).
+
+Depth-5 Optimal-J fits (results/raw/optimal_cost_d5/, from experiments/depth5.py)
+are added to the reference pool when present, and then the gap is also
+computed with the depth<=4 pool only, side by side in
+results/h1_gap_d4_vs_d5.csv.
 
 Settings:
   cap = "none" : the EC4.5 trees of the main experiment (full depth, from
@@ -153,11 +159,25 @@ def summarise(gaps: pd.DataFrame) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------
-def load_uncapped(results=RESULTS) -> tuple[pd.DataFrame, pd.DataFrame]:
+def load_depth5(results=RESULTS) -> pd.DataFrame:
+    files = sorted(glob.glob(os.path.join(results, "raw", "optimal_cost_d5", "*.csv")))
+    if not files:
+        return pd.DataFrame()
+    return pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+
+
+def load_uncapped(results=RESULTS, max_exact_depth=None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """EC4.5 rows of the main run, and the exact reference pool: the main
+    run's exact fits plus any depth-5 fits, limited to d <= max_exact_depth."""
     a = pd.read_csv(os.path.join(results, "all_configs.csv"))
     greedy = a[a["method"] == "ec45"].copy()
     greedy["cap"] = np.nan
     exact = a[a["method"].isin(EXACT_METHODS)].copy()
+    d5 = load_depth5(results)
+    if not d5.empty:
+        exact = pd.concat([exact, d5], ignore_index=True)
+    if max_exact_depth is not None:
+        exact = exact[exact["d"] <= max_exact_depth]
     return greedy, exact
 
 
@@ -197,6 +217,30 @@ def run_capped(datasets=CAPPED_DATASETS, caps=CAPS, seeds=SEEDS, results=RESULTS
                 pd.DataFrame(rows).to_csv(out, index=False)
                 written.append(out)
     return written
+
+
+def compare_depths(gaps4: pd.DataFrame, gaps5: pd.DataFrame) -> pd.DataFrame:
+    """Selected-lambda, uncapped EC4.5: the gap with the depth<=4 reference
+    pool next to the gap with the depth<=5 pool, per dataset x costs (only
+    where the two pools differ, i.e. datasets with depth-5 fits)."""
+    k = KEYS + ["cap", "lam"]
+    cols = ["feasible", "gap_train", "exact_d"]
+    a = gaps4[gaps4["selected"] & (gaps4["cap"] == "none")].set_index(k).reindex(columns=cols)
+    b = gaps5[gaps5["selected"] & (gaps5["cap"] == "none")].set_index(k).reindex(columns=cols)
+    m = a.join(b, lsuffix="_d4", rsuffix="_d5").reset_index()
+    rows = []
+    for (ds, c), g in m.groupby(["dataset", "costs"]):
+        f4, f5 = g[g["feasible_d4"] == True], g[g["feasible_d5"] == True]  # noqa: E712
+        both = g[(g["feasible_d4"] == True) & (g["feasible_d5"] == True)]  # noqa: E712
+        rows.append(dict(
+            dataset=ds, costs=c,
+            seeds_feasible_d4=f"{len(f4)}/{len(g)}", seeds_feasible_d5=f"{len(f5)}/{len(g)}",
+            gap_median_d4=f4["gap_train_d4"].median() if len(f4) else np.nan,
+            gap_median_d5=f5["gap_train_d5"].median() if len(f5) else np.nan,
+            gap_max_d5=f5["gap_train_d5"].max() if len(f5) else np.nan,
+            seeds_gap_increased=int((both["gap_train_d5"] > both["gap_train_d4"] + 1e-12).sum()),
+            seeds_ref_is_d5=int((f5["exact_d_d5"] == 5).sum())))
+    return pd.DataFrame(rows)
 
 
 # --------------------------------------------------------------------------
@@ -249,8 +293,8 @@ def plot(gaps: pd.DataFrame, path: str):
     plt.close(fig)
 
 
-def build(results=RESULTS) -> pd.DataFrame:
-    greedy, exact = load_uncapped(results)
+def build(results=RESULTS, max_exact_depth=None) -> pd.DataFrame:
+    greedy, exact = load_uncapped(results, max_exact_depth)
     capped = load_capped(results)
     if not capped.empty:
         greedy = pd.concat([greedy, capped], ignore_index=True)
@@ -272,6 +316,13 @@ def main(argv=None):
     plot(gaps, os.path.join(FIGURES, "h1_gap.png"))
     with pd.option_context("display.width", 200, "display.max_columns", 20):
         print(summary.round(2).to_string(index=False))
+    if not load_depth5().empty:
+        cmp = compare_depths(build(max_exact_depth=4), gaps)
+        cmp.to_csv(os.path.join(RESULTS, "h1_gap_d4_vs_d5.csv"), index=False)
+        with pd.option_context("display.width", 200, "display.max_columns", 20):
+            print(cmp.round(2).to_string(index=False))
+    else:
+        print("no depth-5 fits (results/raw/optimal_cost_d5/): reference pool is depth <= 4")
 
 
 if __name__ == "__main__":

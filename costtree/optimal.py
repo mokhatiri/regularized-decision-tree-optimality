@@ -8,7 +8,8 @@ Recursion (proved in notes/derivation.md, Claim 1):
                        alpha + beta*c(f)*|D| + J(D(not f), d-1) + J(D(f), d-1) }
 
 Search follows MurTree's Algorithms 1-3:
-  * cache keyed on (set of merged rows at the node, remaining depth);
+  * cache keyed on (set of merged rows at the node, remaining depth), the
+    row set stored as a 128-bit digest (memory, see _Solver._key);
   * upper bounds: a child is searched only for trees that can still beat the
     best tree found so far at its parent;
   * lower bounds (all proved valid for this objective):
@@ -24,6 +25,7 @@ Search follows MurTree's Algorithms 1-3:
 """
 from __future__ import annotations
 
+import hashlib
 import time
 from collections import Counter
 from dataclasses import dataclass
@@ -97,9 +99,21 @@ class _Solver:
                                   else self.irr[rows].sum()))
         return leaf_val, split_lb
 
+    hash_keys = True       # False: raw-bytes keys (tests decode them back into row sets)
+
+    def _key(self, rows, d):
+        """Cache key of the subproblem (rows, d): a 128-bit BLAKE2b digest of
+        the sorted merged-row indices, not the raw bytes.  The raw bytes made
+        a depth-5 search on default-credit-sized data pass 8 GB (keys of up to
+        168 kB each); a digest is 16 bytes, and a collision (probability about
+        k^2 / 2^129 for k cached subproblems) is negligible."""
+        if not self.hash_keys:
+            return rows.tobytes(), d
+        return hashlib.blake2b(rows.tobytes(), digest_size=16).digest(), d
+
     def lower_bound(self, rows, d) -> int:
         """Best known lower bound on J(rows, d) (cached, else the cheap bound)."""
-        entry = self.cache.get((rows.tobytes(), d))
+        entry = self.cache.get(self._key(rows, d))
         if entry is not None:
             return entry.lb
         if not self.use_bounds:
@@ -144,7 +158,7 @@ class _Solver:
         if d == 0 or counts.sum() < 2 * self.obj.min_leaf:          # cannot split
             return (leaf_val, Node(counts=counts)) if leaf_val <= ub else None
 
-        key = (rows.tobytes(), d)
+        key = self._key(rows, d)
         entry = self.cache.get(key)
         if entry is not None and entry.value is not None:            # solved before
             self.stats["cache_hits"] += 1
