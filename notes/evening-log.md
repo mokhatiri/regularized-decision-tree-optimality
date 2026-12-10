@@ -96,3 +96,24 @@ One entry per evening session on branch `evening-work`.
 **Left open**
 - Add the capped EC4.5 fits as candidates in `selection.py` (needs a code change), then re-run it.
 - Depth 5 on default (and bank at β = 0.0003) needs the search itself out of Python, or a longer budget.
+
+## Thu 10 Dec 2026 — evening 5/7: attribute-level costs (REPORT §2.1 caveat, §6 item 3)
+
+**Done**
+- Option `attributes=` (attribute id per binary test) on `OptimalTree.fit`, `GreedyTree.fit`, `Objective`: a path pays each original attribute once. Costs must be equal within an attribute (checked). `attributes=None` is the old per-test model, unchanged (same cache keys, same trees; the 415 earlier tests pass untouched).
+- Exact solver (`costtree/optimal.py`): subproblem state (rows, d, P), P = paid attributes as a bitmask reduced to attributes with ≥ 2 tests. P is in the cache key (appended only when non-empty) and in the similarity-bound store. The cheap bound uses c_min = 0 when P ≠ ∅. The depth-2 solver takes an F × F child-cost matrix (`depth2.solve_depth2(..., paid)`; attribute case is numpy-only, the Numba kernel still serves per-test costs).
+- Evaluator / pruning (`objective.py`), `tree.path_costs(..., attributes)`, `TreeModel.expected_cost` charge distinct attributes per path. Greedy cost term is the path-dependent cost; free tests (cost 0) are taken first by numerator.
+- `costtree/data.py`: `attribute_index(feature_names)` (from the Binarizer's names) and `make_attribute_costs`.
+- `notes/derivation.md` §7: decomposition with a paid set, recursion, why (rows, d) alone is unsound, the P-reduction, bounds, greedy, what is not covered.
+- `tests/test_attribute_costs.py` (450 tests): brute force on 150 tiny instances × 6 solver variants × both backends (`tests/bruteforce.py` now counts attributes once per path, directly); 200 "duplicated bin" instances where the same rows meet different paid sets (dropping P from the key fails 14 of them, checked by mutation); singleton attributes = per-test trees; larger instances, all variants agree and J ≤ per-test J; evaluator, prune, greedy, helpers, the experiment script. Suite: 415 passed + 9 skipped before, 865 passed + 9 skipped after.
+- `experiments/attr_costs.py`: breast-w and bank, depth 3, random attribute costs, 5 seeds; per-test vs attribute Optimal-J (BETAS × m) and EC4.5 (λ ∈ {100, 10, 1, 0}), every tree scored under both accountings. REPORT: new "Attribute-level costs" section before §6, §2.1, §3, §6 item 3, §7, test counts.
+
+**Key numbers** (synthetic stand-ins only, OpenML still 403 on 10 Dec)
+- Same (β, m): the attribute optimum differs from the per-test one in 24/60 configs on breast-w and 6/60 on bank; attribute-level J gain mean 0.95% / 0.14%, max 12.3% / 2.8%. When they differ it mostly buys accuracy with free bins (breast-w s3 β = 0.03: 85.1% vs 79.0% train acc).
+- Per-test accounting overstates the true (attribute) cost: Optimal-J trees 1.17–1.18×, EC4.5 1.32–1.48×.
+- Fit time unchanged in practice (bank depth 3: 0.16 vs 0.19 s).
+
+**Left open**
+- **Mohammed to run locally**: `python experiments/attr_costs.py` (a few minutes; needs `data_cache/`), then replace the synthetic table in REPORT "Attribute-level costs" with `results/attr_costs_summary.csv` / `results/attr_costs_paired.csv`.
+- Hybrid with attribute costs (raises NotImplementedError); Numba kernel for the attribute depth-2 case; tighter P reduction (drop attributes constant on D) and a tighter cheap bound.
+- Attribute index is parsed from feature names (`col=value`, `col in [a,b)`); a column name containing "=" would be split wrongly. Not checked against the real feature names (no data here): worth a glance at `attribute_index(split.feature_names)` on bank before trusting the run.

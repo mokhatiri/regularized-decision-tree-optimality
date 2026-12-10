@@ -23,7 +23,7 @@
 | `costtree/greedy.py` | ZG's Algorithm 1, Z = (B + E + λ·D)/c, vectorised over all tests. Also the classic impurity greedy (C4.5-style). A `compat='zg_code'` mode reproduces the authors' released code **exactly**. |
 | `costtree/hybrid.py` | Part 3: greedy top levels, exact depth-≤3 subtrees at the frontier, (1+ε) cost acceptance. |
 | `costtree/data.py`, `baselines.py` | OpenML loading, ZG's binarisation (5 k-means bins + one-hot, fitted on the training split only), row merging, costs, CART wrapper. |
-| `tests/` | 424 tests (§3). |
+| `tests/` | 874 tests (§3). |
 | `experiments/` | Experiment driver and analysis (§4). |
 
 Every model exposes `fit`, `predict`, `predict_proba`, `expected_cost(X)`, `n_nodes`, `depth`.
@@ -53,6 +53,7 @@ is exact, and it depends only on (examples at the node, remaining depth). So Mur
 
 *Caveat we discovered.* This relies on **costs per binary test**, which is what ZG's code does.
 If a cost belonged to the original attribute and were paid once per path (e.g. measuring *age* once reveals all of its one-hot bins), J would depend on the path, and the cache key would need the set of attributes already paid for.
+*Now implemented as an option* (`fit(..., attributes=...)`): the state becomes (examples, depth, paid attributes), with the proof in `notes/derivation.md` §7, brute-force checks, and first numbers in "Attribute-level costs" below.
 
 ### 2.2 The depth-2 solver — **holds**
 Every new term (`c(g)`, `|D(¬f)|`, `|D(f)|`, and the feasibility weights `|D(±f,±g)|`) is a constant or a sum of the per-class pair counts MurTree already computes. A leaf becomes one more option in each minimum.
@@ -97,7 +98,7 @@ We implement the paper's formula. The compat mode reproduces the code and matche
 
 ## 3. Verification (tests must pass before experiments)
 
-`python -m pytest tests` gives **415 passed** (9 oracle tests skip; 193 of the 415 check the Numba backend, §4.5). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
+`python -m pytest tests` gives **865 passed** (9 oracle tests skip; 193 check the Numba backend, §4.5; 450 check attribute-level costs, see "Attribute-level costs"). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
 
 | Test | What it establishes |
 |---|---|
@@ -106,6 +107,7 @@ We implement the paper's formula. The compat mode reproduces the code and matche
 | **MurTree oracle** | On 12 random datasets and depths 2–4, our errors-only optimum equals the **original MurTree binary**'s. |
 | **Bounds** (`test_bounds.py`) | The corrected similarity bound never exceeds the true optimum on 4,500 random (D_old, D_new) pairs (m = 1, 2, 3). The cheap bound passes on 2,000 subproblems. **Every cache entry** (DL8.5/RLB bounds and exact values) from 150 full searches passes, with more than 1,000 entries checked. The brief's bound is confirmed to fail, both on the counterexample and on random data with m ≥ 2. |
 | **ZG oracle** (`test_greedy.py`) | Our compat mode builds **the same tree** as the authors' code, with the same expected cost (entropy and Gini, λ ∈ {0, 5, 50}, unit and random costs, 2 and 3 classes), and the same trees on breast-w. On tic-tac-toe the trees match except at **exact mathematical ties**: e.g. two tests scoring exactly 1/670, which their loop-based arithmetic separates by rounding noise. The test verifies that each divergence is such a tie. |
+| **Attribute-level costs** (`test_attribute_costs.py`) | The paid-attribute solver equals brute force (which charges each attribute once per path, counted directly) on 150 random instances × every solver variant × both backends. It also passes 200 instances built so that the same rows are reached under different paid sets; leaving the paid set out of the cache key fails 14 of them. Singleton attributes reproduce the per-test trees exactly. |
 | **Hybrid** (`test_hybrid.py`) | Expected cost ≤ (1+ε)·greedy (and the sharper form) for ε ∈ {0, 0.1, 1}. Accepted replacements always lower J. |
 
 ## 4. Experiments
@@ -389,11 +391,34 @@ Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`res
 
 **Caveat.** The budget rule is unfair to EC4.5 as gridded: λ alone cannot make it shallow. Depth-capped EC4.5 fits now exist (`results/raw/ec45_capped/`, from `h1_gap.py --run-capped`, see H1), but `selection.py` only reads `results/all_configs.csv`, so they are **not yet** among its candidates; re-running it on 10 Dec 2026 changed nothing. Adding them needs a small change to `selection.py` (load the capped rows as extra EC4.5 configurations).
 
+## Attribute-level costs
+
+**Model.** Every original column gets one cost. Its one-hot levels and k-means bins share it, and an example pays it once, however many of those bins its path tests. The per-test model used everywhere else in this report charges each bin again.
+
+**Solver.** The exact DP is the one of §2.1 with the paid set P in the state: J(D, d, P). A split on f costs β·|D|·c(f) only if f's attribute is not in P, and its children get P ∪ {attribute of f}. Details:
+- P is a bitmask, kept to attributes with at least two tests. Under per-test costs it is always empty, so nothing changes there: same keys, same trees, and the 415 earlier tests still pass.
+- The bounds carry over with P in their key (derivation §7.4). The cheap bound treats tests as possibly free when P ≠ ∅.
+- The depth-2 solver takes an F × F child-cost matrix (numpy path only).
+- EC4.5 takes the cost at the node, 0 for an already-paid attribute. Free tests go first. ZG's O(log n) bound is not claimed for this variant.
+
+**Experiment (depth 3, random attribute costs in {1..10}, 5 seeds, β grid × m ∈ {1, θN}).** OpenML is blocked from the cloud session, so the numbers below are from the **shape-matched synthetic stand-ins** (`experiments/speedup.py`; 70% of the real training size). They only show that the pipeline works and what to look for. Real numbers: `python experiments/attr_costs.py` (minutes), which writes `results/attr_costs{,_summary,_paired}.csv`.
+
+| synthetic stand-in | J gain of the attribute optimum (same β, m) | configs where the trees differ | per-test accounting ÷ true cost, mean over all fits |
+|---|---|---|---|
+| breast-w | mean 0.95%, max 12.3% | 24 / 60 | Optimal-J 1.17×, EC4.5 1.48× |
+| bank | mean 0.14%, max 2.8% | 6 / 60 | Optimal-J 1.18×, EC4.5 1.32× |
+
+**How to read it.**
+- The attribute optimum never has a higher attribute-level J than the per-test optimum. This is checked on every row.
+- When the two trees differ, the attribute solver usually **buys accuracy with free bins**, not lower cost. On breast-w seed 3 at β = 0.03, it reaches 85.1% vs 79.0% training accuracy, for 3.9 vs 3.1 tests' cost. So the per-test model under-uses multi-bin splits of one attribute.
+- Per-test accounting overstates the true cost of the per-test trees by about 17%, and of EC4.5's deeper trees by 32–48%. The cost tables in §4 are therefore conservative for every method, and more so for EC4.5.
+- The fit time is about the same (bank: 0.16 vs 0.19 s per depth-3 fit).
+
 ## 6. What we would do with more time
 
 1. **Speed:** ~~depth-2 counts in Numba~~ done (§4.5, 1.8–3.6× on real data). Depth 5 runs in seconds on breast-w and 9–13 min per fit on bank at β = 0.003, but times out (> 15 min) on default and on bank at β = 0.0003 (§4.2, depth 5). Left: port the cache and recursion to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
 2. **Better upper bounds where they matter.** Feed the greedy bound into the *depth-2 solver*, e.g. skip pair counts when the cheap bound exceeds the budget. That is where the time goes, so the warm start could help there.
-3. **Attribute-level costs** (pay once per original attribute) with the extended cache key from §2.1, which is closer to real medical-test costs. The decomposition needs the set of paid attributes in the state.
+3. ~~**Attribute-level costs**~~ done for Optimal-J and EC4.5 ("Attribute-level costs"; derivation §7). Left: real-data numbers (`python experiments/attr_costs.py`), the hybrid (frontier subtrees need their path's paid set), and the attribute case in the Numba depth-2 kernel.
 4. ~~**Selection by cost-sensitive risk**~~ done on the existing runs ("Cost-sensitive model selection"). Left: add depth-capped EC4.5 to the budget rule, and fit leaves for ranking (e.g. a weighted or AUC-aware leaf objective) on the imbalanced datasets.
 5. **Deeper hybrid:** search the frontier depth and exact depth jointly. Use the hybrid's tree as a warm start for a deeper exact search.
 6. **Real cost data** (e.g. the UCI medical datasets with published test costs) and more seeds for the small datasets, where one test example is 0.5–0.7 points.
@@ -402,13 +427,14 @@ Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`res
 
 ```bash
 pip install -r requirements.txt          # Python 3.12
-python -m pytest tests                   # 424 tests (9 oracle tests skip without the env vars below)
+python -m pytest tests                   # 874 tests (9 oracle tests skip without the env vars below)
 python experiments/run_experiments.py --jobs 3    # results/raw/<method>/*.csv, resumable
 python experiments/analyze.py                     # results/*.csv, results/summary_*.md, figures/*.png
 python experiments/selection.py                   # results/summary_selection_*.md (cost-sensitive selection rules)
 python experiments/speedup.py                     # results/speedup.csv (Numba vs numpy backend, §4.5)
 python experiments/depth5.py                      # results/depth5*.csv: Optimal-J at depth 5 (~75 min, 4 workers)
 python experiments/h1_gap.py                      # H1 gap, now with the depth-5 references
+python experiments/attr_costs.py                  # results/attr_costs*.csv: attribute-level vs per-test costs, depth 3 (minutes)
 ```
 
 - Datasets are downloaded from OpenML on first use and cached in `data_cache/`.

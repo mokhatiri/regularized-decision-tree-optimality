@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.request
 import warnings
 from dataclasses import dataclass, field
@@ -176,6 +177,29 @@ def make_costs(n_features: int, setting: str = "unit", seed: int = 0) -> np.ndar
     if setting == "random":
         return np.random.default_rng(seed).integers(1, 11, size=n_features).astype(np.int64)
     raise ValueError(setting)
+
+
+def attribute_index(feature_names) -> np.ndarray:
+    """Attribute id of every binary test, from the Binarizer's feature names.
+
+    'col in [lo,hi)' (k-means bin) and 'col=value' (one-hot level, or the
+    single test of a binary column) both belong to attribute 'col'.  Ids are
+    numbered in order of first appearance.
+    """
+    ids, out = {}, []
+    for name in feature_names:
+        m = re.match(r"^(.*) in \[[^\[\]]*\)$", name)
+        col = m.group(1) if m else name.split("=", 1)[0]
+        out.append(ids.setdefault(col, len(ids)))
+    return np.asarray(out, dtype=np.int64)
+
+
+def make_attribute_costs(attributes: np.ndarray, setting: str = "unit", seed: int = 0) -> np.ndarray:
+    """Per-test cost vector for attribute-level costs: one cost per attribute
+    (1, or i.i.d. integers in {1..10} for 'random'), copied to all its tests."""
+    attributes = np.asarray(attributes)
+    per_attr = make_costs(int(attributes.max()) + 1, setting, seed)
+    return per_attr[attributes]
 
 
 def merge_rows(X: np.ndarray, y: np.ndarray, n_classes: int):

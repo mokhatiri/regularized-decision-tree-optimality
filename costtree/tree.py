@@ -87,11 +87,21 @@ def route(node: Node, X: np.ndarray, rows: Optional[np.ndarray] = None):
         stack.append((nd.right, r[go_right], path + (nd.feature,)))
 
 
-def path_costs(node: Node, X: np.ndarray, costs: np.ndarray) -> np.ndarray:
-    """c(T, x) for every row of X: the sum of the costs of the tests on x's path."""
+def path_costs(node: Node, X: np.ndarray, costs: np.ndarray, attributes=None) -> np.ndarray:
+    """c(T, x) for every row of X: the sum of the costs of the tests on x's path.
+
+    With `attributes` (attribute id of each test), each attribute is paid once
+    per path: the sum runs over the distinct attributes on the path.
+    """
     out = np.zeros(X.shape[0], dtype=np.float64)
     for _, r, path in route(node, X):
-        out[r] = float(sum(costs[f] for f in path))
+        if attributes is None:
+            out[r] = float(sum(costs[f] for f in path))
+        else:
+            first = {}
+            for f in path:
+                first.setdefault(int(attributes[f]), f)
+            out[r] = float(sum(costs[f] for f in first.values()))
     return out
 
 
@@ -118,6 +128,7 @@ class TreeModel:
     tree_: Node
     costs_: np.ndarray
     classes_: np.ndarray
+    attributes_: Optional[np.ndarray] = None   # attribute-level costs, if set
 
     # -- helpers for subclasses ------------------------------------------
     def _encode_labels(self, y) -> np.ndarray:
@@ -141,6 +152,14 @@ class TreeModel:
             raise ValueError("costs must be positive integers")
         self.costs_ = costs.astype(np.int64)
 
+    def _set_attributes(self, attributes) -> None:
+        """Attribute id of each test (attribute-level costs), or None."""
+        if attributes is None:
+            self.attributes_ = None
+            return
+        from .objective import check_attributes
+        self.attributes_ = check_attributes(attributes, self.costs_)
+
     # -- public API ---------------------------------------------------------
     def predict_proba(self, X) -> np.ndarray:
         X = self._as_binary(X)
@@ -160,9 +179,10 @@ class TreeModel:
 
     def expected_cost(self, X) -> float:
         """Average over the rows of X of the total test cost on their path
-        (= ZG's expected cost under the empirical distribution of X)."""
+        (= ZG's expected cost under the empirical distribution of X).  With
+        attribute-level costs, each attribute is paid once per path."""
         X = self._as_binary(X)
-        return float(path_costs(self.tree_, X, self.costs_).mean())
+        return float(path_costs(self.tree_, X, self.costs_, self.attributes_).mean())
 
     @property
     def n_splits(self) -> int:

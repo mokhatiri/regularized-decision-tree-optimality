@@ -27,6 +27,12 @@ Vectorised derivation of E (all tests at once):  with a_i = max(p_i, theta),
 `mode='impurity'` gives the classic impurity-reduction greedy (C4.5 with
 entropy, CART with Gini), and `mode='cost_impurity'` its cost-benefit variant.
 
+Attribute-level costs (`fit(..., attributes=...)`, derivation Sec. 7): c(d) is
+the cost at the node, 0 if d's attribute was already tested on the path.  A
+free test has an infinite ratio, so among free tests with a positive numerator
+the one with the largest numerator is taken first; only if there is none are
+the paid tests ranked by the ratio.  (The 'impurity' mode ignores costs.)
+
 `compat='zg_code'` reproduces two details of the authors' released code that
 differ from the paper (derivation Sec. 6): the impurity term is
 lambda*p(S)*(h(S) - sum_v p(S^v) h(S^v)), and nodes with <= 2 objects stop.
@@ -83,10 +89,12 @@ class GreedyTree(TreeModel):
         self.min_objects_split = min_objects_split
 
     # ------------------------------------------------------------------
-    def fit(self, X, y, costs=None):
+    def fit(self, X, y, costs=None, attributes=None):
+        """`attributes`: optional attribute id per test (attribute-level costs)."""
         X = self._as_binary(X)
         y_enc = self._encode_labels(y)
         self._set_costs(X.shape[1], costs)
+        self._set_attributes(attributes)
         k = len(self.classes_)
         Xu, Cu = merge_rows(X, y_enc, k)
 
@@ -98,7 +106,9 @@ class GreedyTree(TreeModel):
         self._phi_X = _impure_pairs(self._Y.sum(axis=0))
         self._h = _entropy if self.criterion == "entropy" else _gini
 
-        self.tree_ = self._grow(np.arange(Xu.shape[0]), np.zeros(Xu.shape[1], bool), 0)
+        n_attr = 0 if self.attributes_ is None else int(self.attributes_.max()) + 1
+        self.tree_ = self._grow(np.arange(Xu.shape[0]), np.zeros(Xu.shape[1], bool), 0,
+                                np.zeros(n_attr, bool))
         return self
 
     # ------------------------------------------------------------------
@@ -109,7 +119,7 @@ class GreedyTree(TreeModel):
                 or len(idx) <= self.min_objects_split
                 or (self.max_depth is not None and depth >= self.max_depth))
 
-    def _grow(self, idx, used, depth) -> Node:
+    def _grow(self, idx, used, depth, paid=None) -> Node:
         counts = self._C[idx].sum(axis=0)
         if self._stop(idx, depth):
             return Node(counts=counts)
@@ -127,13 +137,33 @@ class GreedyTree(TreeModel):
         if not valid.any():
             return Node(counts=counts)
 
-        scores = np.where(valid, self._scores(idx, Xs), -np.inf)
+        cost = self.costs_.astype(np.float64)
+        free = None
+        if self.attributes_ is not None and paid.any():
+            free = paid[self.attributes_]
+            cost = np.where(free, 0.0, cost)
+        if free is not None and self.mode != "impurity" and (valid & free).any():
+            num = self._scores(idx, Xs, np.ones_like(cost))   # numerator only
+            cand = valid & free & (num > 0)
+            if cand.any():
+                scores = np.where(cand, num, -np.inf)
+            else:
+                scores = np.where(valid & ~free, self._scores(idx, Xs, np.where(free, 1.0, cost)),
+                                  -np.inf)
+                if not np.isfinite(scores).any():          # only useless free tests left
+                    scores = np.where(valid, num, -np.inf)
+        else:                     # no usable free test: free ones are invalid here
+            scores = np.where(valid, self._scores(idx, Xs, np.where(cost > 0, cost, 1.0)),
+                              -np.inf)
         f = _argmax_first(scores)
         go_right = Xs[:, f] > 0.5
         used = used.copy()
         used[f] = True
-        left = self._grow(idx[~go_right], used, depth + 1)
-        right = self._grow(idx[go_right], used, depth + 1)
+        if paid is not None and paid.size:
+            paid = paid.copy()
+            paid[self.attributes_[f]] = True
+        left = self._grow(idx[~go_right], used, depth + 1, paid)
+        right = self._grow(idx[go_right], used, depth + 1, paid)
         # compat mode only: an empty branch predicts like its parent (as in the authors' code)
         for child in (left, right):
             if child.weight == 0:
@@ -141,12 +171,14 @@ class GreedyTree(TreeModel):
         return Node(counts=counts, feature=f, left=left, right=right)
 
     # ------------------------------------------------------------------
-    def _scores(self, idx, Xs) -> np.ndarray:
-        """Greedy score of every test at node idx (higher is better)."""
+    def _scores(self, idx, Xs, cost=None) -> np.ndarray:
+        """Greedy score of every test at node idx (higher is better).
+        `cost`: per-test cost at this node (default: the tests' own costs)."""
         ws = self._p[idx]
         pS = ws.sum()
         Ys = self._Y[idx]
-        cost = self.costs_.astype(np.float64)
+        if cost is None:
+            cost = self.costs_.astype(np.float64)
 
         # impurity reduction: p(S)h(S) - sum_v p(S^v)h(S^v)
         Qt = ws @ Ys                                   # class probabilities in S

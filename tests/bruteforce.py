@@ -5,6 +5,10 @@ dynamic programming, no decomposition lemma), and J is evaluated by walking
 each example down the tree in plain Python.  Only trees whose splits are
 non-degenerate on the data are enumerated -- a degenerate split has an empty
 child and is infeasible for every m >= 1.
+
+With attribute-level costs (`obj.attributes` set) a path pays each attribute
+once; this is counted here directly from the path, without the solver's
+paid-set bookkeeping.
 """
 from __future__ import annotations
 
@@ -44,9 +48,13 @@ def evaluate(tree, X, y, obj: Objective):
     members = {}
     total_cost = 0
     for i in range(X.shape[0]):
-        node, cost = tree, 0
+        node, cost, paid = tree, 0, set()
         while isinstance(node, BSplit):
-            cost += int(obj.costs[node.f])
+            # attribute-level costs: each attribute is paid once per path
+            a = node.f if obj.attributes is None else int(obj.attributes[node.f])
+            if a not in paid:
+                paid.add(a)
+                cost += int(obj.costs[node.f])
             node = node.right if X[i, node.f] == 1 else node.left
         members.setdefault(id(node), []).append(int(y[i]))
         total_cost += cost

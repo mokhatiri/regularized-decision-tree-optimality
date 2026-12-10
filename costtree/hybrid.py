@@ -42,7 +42,12 @@ class HybridTree(TreeModel):
         self.time_limit = time_limit
 
     def fit(self, X, y, costs=None, greedy: GreedyTree | None = None):
-        """`greedy`: an already fitted full GreedyTree on the same data (optional)."""
+        """`greedy`: an already fitted full GreedyTree on the same data (optional).
+
+        Per-test costs only: with attribute-level costs the frontier subtrees
+        would need the paid-attribute set of their path (not implemented)."""
+        if greedy is not None and getattr(greedy, "attributes_", None) is not None:
+            raise NotImplementedError("HybridTree does not support attribute-level costs yet")
         t0 = time.perf_counter()
         X = self._as_binary(X)
         y_enc = self._encode_labels(y)

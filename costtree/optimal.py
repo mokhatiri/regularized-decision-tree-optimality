@@ -22,6 +22,13 @@ Search follows MurTree's Algorithms 1-3:
   * MurTree's specialised depth-2 solver (costtree.depth2) at depth <= 2, with
     frequency counts of the larger child obtained by subtraction;
   * optional warm start: the J of a *feasible* greedy (EC4.5) tree as initial UB.
+
+Attribute-level costs (`fit(..., attributes=...)`, derivation Sec. 8): a split
+on f costs beta*|D|*c(f) only if attr(f) is not yet paid on the path, so every
+subproblem is (rows, d, P) with P the set of paid attributes (a bitmask,
+reduced to attributes that still have unused tests).  P is part of the cache
+key and of the similarity-bound store; the cheap bound uses c_min = 0 when
+P is non-empty.  With per-test costs P is always 0 and nothing changes.
 """
 from __future__ import annotations
 
@@ -68,7 +75,7 @@ class _Solver:
         self.use_similarity_lb = use_similarity_lb
         self.deadline = deadline
         self.cache: dict = {}
-        self.similar: dict = {}                    # depth -> [(rows, lb), ...] (<= 2)
+        self.similar: dict = {}                    # depth [or (depth, paid)] -> [(rows, lb), ...] (<= 2)
         self.stats = Counter()
         self.use_numba = use_numba
         self.sparse = SparseRows(Xu, Cu) if use_numba else None
@@ -91,50 +98,54 @@ class _Solver:
     # ------------------------------------------------------------------
     # Lower bounds
     # ------------------------------------------------------------------
-    def _cheap_bound(self, rows, counts):
+    def _cheap_bound(self, rows, counts, paid=0):
         """(leaf value, lower bound on any tree that splits)."""
         leaf_val = self.obj.leaf_value(counts)
-        split_lb = (self.obj.a + self.obj.b * self.c_min * int(counts.sum())
+        c_min = 0 if paid else self.c_min          # a paid attribute's tests are free
+        split_lb = (self.obj.a + self.obj.b * c_min * int(counts.sum())
                     + SCALE * int(_nb.subset_sum_kernel(self.irr, rows) if self.use_numba
                                   else self.irr[rows].sum()))
         return leaf_val, split_lb
 
     hash_keys = True       # False: raw-bytes keys (tests decode them back into row sets)
 
-    def _key(self, rows, d):
+    def _key(self, rows, d, paid=0):
         """Cache key of the subproblem (rows, d): a 128-bit BLAKE2b digest of
         the sorted merged-row indices, not the raw bytes.  The raw bytes made
         a depth-5 search on default-credit-sized data pass 8 GB (keys of up to
         168 kB each); a digest is 16 bytes, and a collision (probability about
-        k^2 / 2^129 for k cached subproblems) is negligible."""
-        if not self.hash_keys:
-            return rows.tobytes(), d
-        return hashlib.blake2b(rows.tobytes(), digest_size=16).digest(), d
+        k^2 / 2^129 for k cached subproblems) is negligible.
+        With attribute-level costs the paid-attribute bitmask is appended
+        when non-empty (so per-test keys are unchanged)."""
+        rk = rows.tobytes() if not self.hash_keys else \
+            hashlib.blake2b(rows.tobytes(), digest_size=16).digest()
+        return (rk, d) if not paid else (rk, d, paid)
 
-    def lower_bound(self, rows, d) -> int:
-        """Best known lower bound on J(rows, d) (cached, else the cheap bound)."""
-        entry = self.cache.get(self._key(rows, d))
+    def lower_bound(self, rows, d, paid=0) -> int:
+        """Best known lower bound on J(rows, d, paid) (cached, else the cheap bound)."""
+        entry = self.cache.get(self._key(rows, d, paid))
         if entry is not None:
             return entry.lb
         if not self.use_bounds:
             return 0
-        leaf_val, split_lb = self._cheap_bound(rows, self.class_counts(rows))
+        leaf_val, split_lb = self._cheap_bound(rows, self.class_counts(rows), paid)
         return min(leaf_val, split_lb)
 
-    def _similarity_lb(self, rows, d) -> int:
-        """Corrected similarity bound (derivation Sec. 3a)."""
+    def _similarity_lb(self, rows, d, paid=0) -> int:
+        """Corrected similarity bound (derivation Sec. 3a); only against
+        datasets solved with the same paid-attribute set."""
         best = 0
         cost_per_out = SCALE + self.obj.b * self.obj.max_path_cost(d)
-        for old_rows, old_lb in self.similar.get(d, ()):
+        for old_rows, old_lb in self.similar.get(d if not paid else (d, paid), ()):
             if self.obj.min_leaf > 1 and np.setdiff1d(rows, old_rows, assume_unique=True).size:
                 continue                     # D_in non-empty: bound invalid for m >= 2
             out = np.setdiff1d(old_rows, rows, assume_unique=True)
             best = max(best, old_lb - int(self.w[out].sum()) * cost_per_out)
         return best
 
-    def _remember_for_similarity(self, rows, d, lb):
-        """Keep two datasets per depth; replace the most similar one (MurTree 4.4)."""
-        store = self.similar.setdefault(d, [])
+    def _remember_for_similarity(self, rows, d, lb, paid=0):
+        """Keep two datasets per (depth, paid); replace the most similar one (MurTree 4.4)."""
+        store = self.similar.setdefault(d if not paid else (d, paid), [])
         if len(store) < 2:
             store.append((rows, lb))
             return
@@ -144,8 +155,10 @@ class _Solver:
     # ------------------------------------------------------------------
     # Main recursion (MurTree Algorithm 1)
     # ------------------------------------------------------------------
-    def solve(self, rows: np.ndarray, d: int, ub: int, counts_fn=None):
+    def solve(self, rows: np.ndarray, d: int, ub: int, counts_fn=None, paid: int = 0):
         """Optimal (J, tree) for `rows` with depth <= d if J <= ub, else None.
+
+        `paid`: attributes already paid on the path (attribute-level costs).
 
         Side effect: records the optimum, or a lower bound, in the cache.
         `counts_fn` optionally supplies the depth-2 frequency counts cheaply.
@@ -158,7 +171,7 @@ class _Solver:
         if d == 0 or counts.sum() < 2 * self.obj.min_leaf:          # cannot split
             return (leaf_val, Node(counts=counts)) if leaf_val <= ub else None
 
-        key = self._key(rows, d)
+        key = self._key(rows, d, paid)
         entry = self.cache.get(key)
         if entry is not None and entry.value is not None:            # solved before
             self.stats["cache_hits"] += 1
@@ -167,13 +180,13 @@ class _Solver:
 
         use_d2 = d <= 2 and self.use_depth2
         if self.use_bounds:
-            leaf_val, split_lb = self._cheap_bound(rows, counts)
+            leaf_val, split_lb = self._cheap_bound(rows, counts, paid)
             if leaf_val <= split_lb:                                   # leaf is optimal
                 self.cache[key] = CacheEntry(lb=leaf_val, value=leaf_val, tree=Node(counts=counts))
                 return (leaf_val, Node(counts=counts)) if leaf_val <= ub else None
             lb = max(lb, min(leaf_val, split_lb))
             if self.use_similarity_lb and not use_d2:
-                sim = self._similarity_lb(rows, d)
+                sim = self._similarity_lb(rows, d, paid)
                 if sim > lb:
                     self.stats["similarity_improved"] += 1
                     lb = sim
@@ -185,16 +198,16 @@ class _Solver:
         if use_d2:                                                     # MurTree Sec. 4.3
             self.stats["depth2_calls"] += 1
             pc = counts_fn() if counts_fn is not None else self.pair_counts(rows)
-            value, tree = solve_depth2(pc, d, self.obj, self.use_numba)
+            value, tree = solve_depth2(pc, d, self.obj, self.use_numba, paid)
             self.cache[key] = CacheEntry(lb=value, value=value, tree=tree)
             return (value, tree) if value <= ub else None
 
-        return self._general(rows, d, ub, lb, leaf_val, counts, key)
+        return self._general(rows, d, ub, lb, leaf_val, counts, key, paid)
 
     # ------------------------------------------------------------------
     # General case (MurTree Algorithms 2 and 3)
     # ------------------------------------------------------------------
-    def _general(self, rows, d, ub, lb, leaf_val, counts, key):
+    def _general(self, rows, d, ub, lb, leaf_val, counts, key, paid=0):
         obj = self.obj
         W = int(counts.sum())
         Xs = self.X[rows]
@@ -218,7 +231,8 @@ class _Solver:
                 continue
             go_right = Xs[:, f].astype(bool)
             rows_R, rows_L = rows[go_right], rows[~go_right]
-            base = obj.split_overhead(f, W)
+            base = obj.split_overhead(f, W, paid)
+            below = obj.pay(paid, f)                 # paid set of both children
             budget = min(ub, best_val - 1) - base   # children must sum to <= budget
 
             # frequency counts for depth-2 children: compute the smaller, subtract
@@ -230,7 +244,7 @@ class _Solver:
                 big_cnt = _LazyCounts(lambda sc=small_cnt: lazy_parent() - sc())
                 cnt_fn = {True: small_cnt, False: big_cnt} if small_is_R else {True: big_cnt, False: small_cnt}
 
-            lb_R, lb_L = self.lower_bound(rows_R, d - 1), self.lower_bound(rows_L, d - 1)
+            lb_R, lb_L = self.lower_bound(rows_R, d - 1, below), self.lower_bound(rows_L, d - 1, below)
             if lb_R + lb_L > budget:
                 rlb = _min(rlb, base + lb_R + lb_L)
                 continue
@@ -243,13 +257,13 @@ class _Solver:
             (r1, s1), (r2, s2) = order
             lb2 = lb_L if first_is_R else lb_R
 
-            res1 = self.solve(r1, d - 1, budget - lb2, cnt_fn.get(s1))
+            res1 = self.solve(r1, d - 1, budget - lb2, cnt_fn.get(s1), below)
             if res1 is None:
-                rlb = _min(rlb, base + self.lower_bound(r1, d - 1) + lb2)
+                rlb = _min(rlb, base + self.lower_bound(r1, d - 1, below) + lb2)
                 continue
-            res2 = self.solve(r2, d - 1, budget - res1[0], cnt_fn.get(s2))
+            res2 = self.solve(r2, d - 1, budget - res1[0], cnt_fn.get(s2), below)
             if res2 is None:
-                rlb = _min(rlb, base + res1[0] + self.lower_bound(r2, d - 1))
+                rlb = _min(rlb, base + res1[0] + self.lower_bound(r2, d - 1, below))
                 continue
 
             best_val = base + res1[0] + res2[0]
@@ -258,7 +272,7 @@ class _Solver:
 
         if best_val <= ub:                                          # Scenario 1: solved
             self.cache[key] = CacheEntry(lb=best_val, value=best_val, tree=best_tree)
-            self._remember(rows, d, best_val)
+            self._remember(rows, d, best_val, paid)
             return best_val, best_tree
 
         # Scenario 2: no tree <= ub.  J > ub, hence J >= ub + 1 (integers);
@@ -266,13 +280,13 @@ class _Solver:
         if self.use_bounds:
             new_lb = max(lb, ub + 1, min(leaf_val, rlb) if rlb is not None else leaf_val)
             self.cache[key] = CacheEntry(lb=new_lb)
-            self._remember(rows, d, new_lb)
+            self._remember(rows, d, new_lb, paid)
         return None
 
-    def _remember(self, rows, d, lb):
+    def _remember(self, rows, d, lb, paid=0):
         """Called after a general-case node is fully explored (MurTree Alg. 2, l. 29)."""
         if self.use_bounds and self.use_similarity_lb:
-            self._remember_for_similarity(rows, d, lb)
+            self._remember_for_similarity(rows, d, lb, paid)
 
 
 class _LazyCounts:
@@ -330,13 +344,19 @@ class OptimalTree(TreeModel):
         self.time_limit = time_limit
         self.use_numba = use_numba
 
-    def fit(self, X, y, costs=None, upper_bound: Optional[int] = None):
-        """`upper_bound` (integer J units) must be the J of some feasible tree."""
+    def fit(self, X, y, costs=None, upper_bound: Optional[int] = None, attributes=None):
+        """`upper_bound` (integer J units) must be the J of some feasible tree.
+
+        `attributes`: optional attribute id of each binary test, for
+        attribute-level costs (each attribute paid once per path; `costs`
+        must then be equal within an attribute).  None = per-test costs.
+        """
         t0 = time.perf_counter()
         X = self._as_binary(X)
         y_enc = self._encode_labels(y)
         self._set_costs(X.shape[1], costs)
-        obj = Objective(self.alpha, self.beta, self.min_leaf, self.costs_)
+        self._set_attributes(attributes)
+        obj = Objective(self.alpha, self.beta, self.min_leaf, self.costs_, self.attributes_)
         self.objective_function_ = obj
         Xu, Cu = merge_rows(X, y_enc, len(self.classes_))
 
@@ -351,7 +371,8 @@ class OptimalTree(TreeModel):
             from .greedy import GreedyTree
             for lam in self.warm_start_lams:
                 g = GreedyTree(lam=lam, max_depth=self.max_depth, min_leaf=self.min_leaf,
-                               theta=0.0, **self.greedy_params).fit(X, y, self.costs_)
+                               theta=0.0, **self.greedy_params).fit(X, y, self.costs_,
+                                                                    attributes=self.attributes_)
                 value, pruned = obj.prune(g.tree_)          # J-optimal pruning
                 assert obj.evaluate(pruned, X, y_enc) == value, "pruned greedy tree must be feasible"
                 if self.warm_start_value_ is None or value < self.warm_start_value_:

@@ -12,6 +12,7 @@ For each claim we either prove it or show that it fails and give a corrected ver
 | 3b | MurTree's cache bound "no tree within UB ⇒ LB = UB + 1" (and the refined RLB) | **Holds only for integer objectives.** Fixed by computing J exactly in integer units |
 | 4 | Hybrid's expected cost ≤ (1+ε) × greedy's, so it "inherits O(log n)" | **The inequality holds.** "Inherits the guarantee" needs three caveats (§4.3) |
 | — | (Part 2) Greedy tree's J is a valid initial upper bound | **Fails as stated.** Valid only after making the greedy tree feasible (depth ≤ d, leaves ≥ m) |
+| 7 | (Evening 5) Attribute-level costs, paid once per path: exact DP with the paid-attribute set in the cache key | **Holds** (§7) |
 
 ---
 
@@ -83,6 +84,7 @@ Then c(T, x) would depend on which attributes were already paid higher up the pa
 J would no longer be a function of (D, d) alone, and the cache key would also need the set of already-paid attributes.
 We follow ZG's code instead (`tree.py`: `self.c = dict(zip(tests, cost))`): **costs are per binary test**.
 So Claim 1 holds as stated. We mention this in the report as a modelling limitation.
+*Update (evening 5):* the attribute-level variant is now implemented as an option; §7 gives the recursion with the paid set in the state.
 
 ---
 
@@ -285,3 +287,70 @@ The warm start can only change runtime, never the result. `tests/test_optimal.py
    (In our runs this happened at small nodes, e.g. 3 objects with λ = 5.)
    The compat mode reproduces it, so the cross-check is exact.
 2. **ZG code, stopping rule.** The code also stops at nodes with ≤ 2 distinct objects (`min_samples_split=2`). This is not in the paper. We expose it as a parameter and use it only in compat mode.
+
+---
+
+## 7. Attribute-level costs, paid once per path
+
+**Setting.** Each binary test f belongs to an original attribute `a(f)` (all one-hot levels and k-means bins of one column).
+Each attribute has an integer cost `c(a) ≥ 1`, and `c(f) = c(a(f))`.
+Measuring an attribute once reveals all of its tests, so an example pays each attribute on its path once:
+
+    c(T, x) = Σ_{a ∈ A(T, x)} c(a),     A(T, x) = { a(f) : f tested on x's path }.
+
+The objective J is unchanged otherwise. Per-test costs are the special case where every attribute has one test.
+
+### 7.1 Decomposition with a paid set
+For a set P of already-paid attributes, let `c_P(f) = 0` if a(f) ∈ P, else c(f), and let `c_P(T, x)` be the cost of x's path when the attributes in P are free.
+`J_P(T; D)` is J with c_P in place of c, and J(T; D) = J_∅(T; D).
+
+**Lemma.** If T has root f, left subtree T_L and right subtree T_R, and P' = P ∪ {a(f)}, then
+
+    J_P(T; D) = β·c_P(f)·|D| + α + J_{P'}(T_L; D(¬f)) + J_{P'}(T_R; D(f)).
+
+*Proof.* As in §1.1, errors and splits add up over the partition.
+For the cost: x pays a(f) at the root unless a(f) ∈ P. Below the root, a(f) is paid (now or earlier), so x pays exactly the attributes of its subtree path that are not in P'. Hence c_P(T, x) = c_P(f) + c_{P'}(T_child(x), x). Sum over x. ∎
+
+### 7.2 Recursion and cache key
+With the same proof as §1.2:
+
+    J(D, 0, P) = leaf(D)
+    J(D, d, P) = min{ leaf(D),  min_{f ∈ F_m(D)} [ β·c_P(f)·|D| + α + J(D(¬f), d−1, P') + J(D(f), d−1, P') ] }
+
+and the optimum of the original problem is J(D, d, ∅).
+The right-hand side depends only on (D, d, P), so **(rows, d, P)** is a sound cache key. (D, d) alone is not: the same rows can be reached under different paid sets, with different optima. `tests/test_attribute_costs.py::test_cache_key_needs_paid_set` builds such cases (a bin of attribute B duplicates a bin of A). Dropping P from the key makes 14 of its 200 instances fail; with P all pass.
+
+**Reducing P.** A test is never repeated on a path (§1.3). So if an attribute has a single test f and a(f) ∈ P, no test below ever asks whether a(f) is paid. Therefore J(D, d, P) = J(D, d, P ∩ R), with R the attributes that have at least two tests.
+The solver keeps P ∩ R as a bitmask. With per-test costs R = ∅, so P is always empty and the cache keys are exactly those of §1.3.
+(Finer reductions are possible, e.g. dropping attributes whose remaining tests are constant on D. They are not implemented.)
+
+### 7.3 Depth-2 solver (Claim 2)
+At a depth-2 subproblem with paid set P, the root costs `c_P(f)` and a child test g under f costs `c_{P ∪ {a(f)}}(g)`, which is 0 if a(g) ∈ P or a(g) = a(f).
+Both are constants given (f, g), so the frequency-count argument of §2 holds unchanged. The child cost is an F × F matrix instead of a vector.
+This path uses the numpy solver. The numba kernel takes one cost per test and is used only for per-test costs.
+
+### 7.4 Lower bounds
+All bounds are now bounds on J(D, d, P):
+- **Cheap bound.** α + β·c_min·|D| + irreducible errors. If P ≠ ∅ after the reduction, some test of D may be free, so c_min is replaced by 0. (A tighter version would use the smallest c_P over the tests that split D.)
+- **Cache bound and RLB (§3b).** These are statements about one subproblem, and J is still an integer, so they hold per (D, d, P).
+- **Similarity bound (§3a).** The proof needs, for every example, an upper bound on its path cost in a depth-d tree. With paid attributes it is at most the sum of the d largest attribute costs among the attributes not in P, which is ≤ C_d (the sum of the d largest test costs). So the same correction `|D_out|·(1 + β·C_d)` is valid, provided D_old was solved with the **same P**. The solver therefore stores the similarity datasets per (d, P).
+- **Warm start (§5).** The greedy tree, made feasible and J-optimally pruned (the pruning uses the lemma of §7.1 with P carried down), is a feasible tree. Its J is a valid upper bound.
+
+**Monotonicity.** c_P(T, x) ≤ c(T, x) for every tree, so the attribute optimum is at most the per-test optimum for the same costs. The tests check this.
+
+### 7.5 Greedy (EC4.5)
+The cost in ZG's ratio Z(d) = (B + E + λD)/c(d) becomes `c_P(d)` at a node whose path has paid P.
+A free test has an infinite ratio. So among free tests with a positive numerator, the largest numerator wins. Only if there is none are the paid tests ranked by the ratio.
+**ZG's O(log n) guarantee is not claimed here.** Their analysis assumes fixed per-test costs; path-dependent costs are outside it.
+
+### 7.6 Not covered
+- The hybrid (Part 3) needs the paid set at each frontier node. It raises `NotImplementedError` for attribute costs.
+- The numba depth-2 kernel (§7.3).
+
+### 7.7 Verification (`tests/test_attribute_costs.py`)
+- **Brute force:** 150 random tiny instances (one-hot data, or random bits with a random grouping), every solver variant and both backends. `tests/bruteforce.py` charges each attribute once per path directly from the path, without the solver's P bookkeeping.
+- **Cache key:** 200 instances with duplicated bins (§7.2), checked against brute force.
+- **Agreement:**
+  - singleton attributes give the same J and the same tree as per-test costs, for the solver and the greedy;
+  - on larger instances, all solver variants agree, the reported J equals the evaluated J, and it is ≤ the per-test optimum.
+- **Evaluator, pruning and greedy:** a hand-computed path-cost example; prune equals evaluate; free bins are preferred by the greedy.
