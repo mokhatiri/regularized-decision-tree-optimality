@@ -77,3 +77,22 @@ One entry per evening session on branch `evening-work`.
 - **Mohammed to run locally**: `pip install numba` then `python experiments/depth5.py` (≈75 min; `--jobs 3` if memory is tight), then `python experiments/h1_gap.py`. Then fill in REPORT §4.2 "Depth 5" and the H1 bullet with `results/depth5_summary.csv` and `results/h1_gap_d4_vs_d5.csv`.
 - Default at β = 0.0003 will mostly be skipped by the budget; tic-tac-toe and letter at depth 5 (where the accuracy gap actually is) are not covered.
 - Still pending from earlier evenings: `h1_gap.py --run-capped`, `speedup.py` real rows, `selection.py` rerun.
+
+## Thu 10 Dec 2026 — local runs on Mohammed's laptop (real data)
+
+**Done** (8-core Windows laptop, fresh clone, venv with Python 3.14.3, numpy 2.5.5, pandas 3.1.2, scikit-learn 1.10.0, numba 0.68.1; the pinned 3.12 versions were not installed, Python 3.12 is not on this machine)
+- `python experiments/speedup.py` → `data = real` rows in `results/speedup.csv`, REPORT §4.5 real-data table. Same J and tree on every row.
+- `python experiments/h1_gap.py --run-capped` → `results/raw/ec45_capped/`, capped rows in `results/h1_gap*.csv`, REPORT H1 bullet.
+- `python experiments/depth5.py --jobs 3` (only ~1 GB of RAM free) → `results/raw/optimal_cost_d5/`, `results/depth5.csv`, `results/depth5_summary.csv`; 30/30 tasks, 105 min. REPORT §4.2 depth-5 table.
+- `python experiments/h1_gap.py` again with the depth-5 pool → `results/h1_gap_d4_vs_d5.csv`, REPORT H1 table + bullets.
+- `python experiments/selection.py` re-run: outputs identical apart from last-digit float noise (not committed). It does not read the capped EC4.5 fits.
+
+**Key numbers**
+- Numba speed-up on real data: breast-w d3 2.7×, d4 3.6×; bank d3 1.8×, d4 3.1× (75.8 → 24.5 s).
+- Depth 5: breast-w 120/120 fits ok (median 3–8 s); selected Optimal-J unit 92.9 → 93.3% acc at cost 1.69 → 2.86, random 91.4 → 90.7% at 2.92 → 4.10 (EC4.5: 94.0 / 93.4). Bank β = 0.003 ok (528–772 s), all β = 0.0003 timed out. Default: unit 0 fits ok (5 timeouts, 5 skipped), random 2 ok / 5 timeouts / 3 skipped. On bank/default no depth-5 tree was selected.
+- H1, uncapped, d ≤ 5 pool: bank+default headline unchanged (19/20 seeds, median 5.7×, 1.3–14.7×); breast-w gap now defined on 10/10 seeds, 0.74–1.50×.
+- H1, capped EC4.5 (d = 2/3/4): median 1.87×, range 0.80–3.96× on 81/90 selected rows; 9 rows (bank/default random costs) are infinite because the capped tree is no better than the majority class.
+
+**Left open**
+- Add the capped EC4.5 fits as candidates in `selection.py` (needs a code change), then re-run it.
+- Depth 5 on default (and bank at β = 0.0003) needs the search itself out of Python, or a longer budget.

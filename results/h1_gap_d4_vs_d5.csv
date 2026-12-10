@@ -1,0 +1,13 @@
+dataset,costs,seeds_feasible_d4,seeds_feasible_d5,gap_median_d4,gap_median_d5,gap_max_d5,seeds_gap_increased,seeds_ref_is_d5
+bank-marketing,random,5/5,5/5,3.7250020953817793,3.7250020953817793,14.683284090340027,1,1
+bank-marketing,unit,5/5,5/5,3.7778007380073797,3.7778007380073797,7.750290289066798,1,1
+breast-cancer-wisconsin,random,1/5,5/5,0.7511844183190033,0.8669821240799159,1.0418593331710877,1,5
+breast-cancer-wisconsin,unit,1/5,5/5,1.1522988505747127,1.1789181692094313,1.4973861090365945,1,5
+default-credit-card,random,4/5,4/5,5.157297460627492,5.157297460627492,9.433348968919928,0,0
+default-credit-card,unit,5/5,5/5,6.930082119615742,6.930082119615742,6.957060216640136,0,0
+letter,random,0/5,0/5,,,,0,0
+letter,unit,0/5,0/5,,,,0,0
+spambase,random,0/5,0/5,,,,0,0
+spambase,unit,0/5,0/5,,,,0,0
+tic-tac-toe,random,0/5,0/5,,,,0,0
+tic-tac-toe,unit,0/5,0/5,,,,0,0

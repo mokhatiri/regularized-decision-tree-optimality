@@ -1,0 +1,3 @@
+method,dataset,seed,costs,d,beta,alpha_frac,alpha,m,status,train_time
+optimal_cost,default-credit-card,3,unit,5,0.003,0.0,0.0,1,timeout,900.0003625000827
+optimal_cost,default-credit-card,3,unit,5,0.0003,0.0,0.0,1,skipped,

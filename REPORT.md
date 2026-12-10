@@ -185,9 +185,21 @@ Paired per-seed differences for every (ours, reference) pair are in [`results/he
   - The cost ratio is 0.10–0.99, and the hybrid is cheaper in 50 of 60 (seed, setting) pairs.
   - Accuracy is within ±0.5 points in 8 of the 12 settings. The largest losses are breast-w random (−2.7), spambase (−0.9 / −1.4) and tic-tac-toe unit (−1.35).
 
-**Depth 5 (prepared, not yet run on the real data).** [`experiments/depth5.py`](experiments/depth5.py) fits Optimal-J at depth 5 on breast-w (β ∈ BETAS × both m, α = 0: 12 fits per seed), bank and default (β = 0.003, then 0.0003, m = 1), both cost settings, 5 seeds, with a time limit per fit and a budget per (dataset, costs, seed); timeouts and skipped fits are recorded as such. It writes `results/depth5.csv` and `results/depth5_summary.csv`, which compares Optimal-J selected by the main rule from the d ≤ 4 grid with the same grid plus the depth-5 fits, next to EC4.5. The session that wrote it could not download the datasets (OpenML blocked), so **there are no depth-5 results on the real data yet**; the command is in §7.
-- What to expect, from the main table: on these three datasets the accuracy gap to EC4.5 is already small (bank and default: Optimal-J equal or +0.6 points; breast-w −1 to −2 points). Depth 5 can only matter for breast-w there. The datasets where depth ≤ 4 is the real ceiling (tic-tac-toe, spambase, letter: −4.5 to −16 points) are not in the depth-5 run: spambase is already too slow at depth 4, and tic-tac-toe and letter were left out to keep the run under 90 minutes.
-- Calibration on shape-matched synthetic stand-ins (4-core Linux machine, Numba backend, β = 0.003, unit costs; [`results/depth5_calibration.csv`](results/depth5_calibration.csv)): depth 5 takes 4.5 s on breast-w (×19 vs depth 4), 219 s on bank (×29) and 838 s on default (×47, 1.2 M search nodes). The real data has fewer distinct rows (bank 24k vs 32k, default 11.6k vs 21k), so real fits should be faster, but default at β = 0.0003 will mostly not fit in the budget.
+**Depth 5 (real data, run 10 Dec 2026).** [`experiments/depth5.py`](experiments/depth5.py) fits Optimal-J at depth 5 on breast-w (β ∈ BETAS × both m, α = 0: 12 fits per seed), bank and default (β = 0.003, then 0.0003, m = 1), both cost settings, 5 seeds, with a 900 s limit per fit and a 900 s budget per (dataset, costs, seed); timeouts and skipped fits are recorded as such. Results: [`results/depth5.csv`](results/depth5.csv), [`results/depth5_summary.csv`](results/depth5_summary.csv), which compares Optimal-J selected by the main rule from the d ≤ 4 grid with the same grid plus the depth-5 fits, next to EC4.5. Run on an 8-core Windows laptop (Python 3.14, Numba 0.68.1, 3 workers, low free RAM): 105 min wall-clock.
+
+| dataset | costs | depth-5 fits ok / timeout / skipped | fit time (median) | Optimal-J d ≤ 4: test acc / cost | d ≤ 5: test acc / cost | seeds picking a d-5 tree | EC4.5: test acc / cost |
+|---|---|---|---|---|---|---|---|
+| breast-w | unit | 60 / 0 / 0 | 8.3 s | 92.9 / 1.69 | 93.3 / 2.86 | 3/5 | 94.0 / 3.73 |
+| breast-w | random | 60 / 0 / 0 | 2.6 s | 91.4 / 2.92 | 90.7 / 4.10 | 3/5 | 93.4 / 9.05 |
+| bank | unit | 5 / 5 / 0 | 656 s | 89.4 / 1.03 | unchanged | 0/5 | 89.4 / 8.03 |
+| bank | random | 5 / 5 / 0 | 528 s | 89.3 / 3.10 | unchanged | 0/5 | 89.2 / 25.35 |
+| default | unit | 0 / 5 / 5 | – | 80.9 / 1.23 | unchanged | 0/5 | 80.2 / 8.57 |
+| default | random | 2 / 5 / 3 | 878 s | 80.6 / 4.07 | unchanged | 0/5 | 80.2 / 28.60 |
+
+- **Depth 5 does not close the accuracy gap on breast-w.** With unit costs the selected tree gains 0.4 points at 1.7× the cost (still 0.7 points below EC4.5, at 0.77× its cost); with random costs it *loses* 0.7 points at 1.4× the cost (validation picks a d-5 tree that does worse on test). The depth-5 trees do reach 100% training accuracy (vs 99.1% at d ≤ 4), so the remaining gap is overfitting/selection, not the depth ceiling.
+- **Bank and default:** every β = 0.0003 fit timed out (bank) or was skipped/timed out (default), and on default with unit costs even β = 0.003 timed out at 900 s in all 5 seeds. The depth-5 fits that finished (bank β = 0.003, 2 seeds of default random) were never selected: the selected Optimal-J tree is the same as at depth ≤ 4. No timed-out fit is reported as optimal.
+- As before, the datasets where depth ≤ 4 is the real ceiling (tic-tac-toe, spambase, letter) are not in this run.
+- Calibration on shape-matched synthetic stand-ins (4-core Linux machine, Numba backend, β = 0.003, unit costs; [`results/depth5_calibration.csv`](results/depth5_calibration.csv)) had predicted 219 s on bank and 838 s on default; the real fits on this laptop were slower (bank 528–772 s, default > 900 s with unit costs), partly because the laptop ran with under 1 GB of free RAM and 3 fits in parallel.
 - Memory: the solver's cache was keyed on the raw bytes of each node's row set (up to 168 kB per key), which took a depth-5 fit on default-sized data past 8 GB. Keys are now 128-bit BLAKE2b digests (`_Solver._key`): the same fit peaks at 2.0 GB, and results are unchanged (same J, tree and search statistics as raw keys, `tests/test_depth5.py`; the bound-validity test still decodes raw keys).
 
 ### 4.3 Accuracy vs cost as β varies
@@ -255,8 +267,18 @@ All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), 
 | bank (31,647 × 76) | 3 | 0.78 s | 0.29 s | 2.7× |
 | bank | 4 | 31.6 s | 7.0 s | **4.5×** |
 
-- Numba compiles once per machine: 2.5 s the first time, then about 0.1 s from its on-disk cache.
-- What is left: with the counts fast, the Python recursion (`solve`, `_general`, `lower_bound`, the cache keyed on `rows.tobytes()`) is now most of the time. Moving the whole search to Numba or C++ is the next step for depth 5 or spambase at depth 4 (§6 item 1). Real-data rows: run `python experiments/speedup.py` on a machine with the datasets; it adds `data = real` rows to the same CSV.
+- *Real data* (`data = real` rows of the same CSV; same settings; 8-core Windows laptop, Python 3.14, Numba 0.68.1, run 10 Dec 2026). Both backends gave the same J and the same tree on every row. The laptop was memory-constrained (under 1 GB free), so absolute times are higher than in the main run; the ratios are the point.
+
+| dataset (real) | depth | numpy | Numba | speed-up |
+|---|---|---|---|---|
+| breast-w (489 × 45, 242 distinct) | 3 | 0.080 s | 0.030 s | 2.7× |
+| breast-w | 4 | 2.13 s | 0.59 s | 3.6× |
+| bank (31,647 × 76, 24,299 distinct) | 3 | 2.56 s | 1.45 s | 1.8× |
+| bank | 4 | 75.8 s | 24.5 s | **3.1×** |
+
+- On real data the speed-up is 1.8–3.6×, a bit below the synthetic 2.7–4.5× (bank depth 3 gains least: few search nodes, so fixed per-node overhead dominates).
+- Numba compiles once per machine: 2.5 s the first time on the Linux box (11.7 s on the Windows laptop), then about 0.1 s from its on-disk cache.
+- What is left: with the counts fast, the Python recursion (`solve`, `_general`, `lower_bound`, the solver cache) is now most of the time. Moving the whole search to Numba or C++ is the next step for depth 5 or spambase at depth 4 (§6 item 1).
 
 ## 5. Honest comparison: where the combination wins and where it does not
 
@@ -283,21 +305,21 @@ All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), 
 
 **Measure.** For each EC4.5 configuration of the main experiment, the reference is the *cheapest exact tree with equal-or-better training accuracy*: among all Optimal-J and Optimal (errors) fits (depth ≤ 4) of the same seed and cost setting, the one with the lowest training expected cost. The gap is expected cost(EC4.5) / expected cost(reference), on the training split, where ZG's guarantee lives. It is put next to ln(n_train), the shape of the bound (whose constant is unspecified). Code: [`experiments/h1_gap.py`](experiments/h1_gap.py). Per-configuration rows: [`results/h1_gap.csv`](results/h1_gap.csv); summary: [`results/h1_gap_summary.csv`](results/h1_gap_summary.csv); figure: [`figures/h1_gap.png`](figures/h1_gap.png).
 
-"Selected λ" is the EC4.5 configuration chosen by the validation rule (§4.1), one per seed. "Seeds with a gap" counts seeds where some depth-≤4 exact tree reaches EC4.5's training accuracy; elsewhere the gap is undefined.
+"Selected λ" is the EC4.5 configuration chosen by the validation rule (§4.1), one per seed. "Seeds with a gap" counts seeds where some exact tree in the pool reaches EC4.5's training accuracy; elsewhere the gap is undefined. The pool is depth ≤ 4, plus the depth-5 Optimal-J fits on breast-w, bank and default (§4.2), which were run on 10 Dec 2026.
 
 | dataset | costs | ln n_train | seeds with a gap | gap, selected λ: median [min–max] | test-cost gap (median) | all λ: configs with a gap | all λ: median gap |
 |---|---|---|---|---|---|---|---|
 | tic-tac-toe | unit | 6.51 | 0/5 | – | – | 0/45 | – |
-| breast-w | unit | 6.19 | 1/5 | 1.15 | 1.13 | 8/45 | 1.46 |
+| breast-w | unit | 6.19 | 5/5 | 1.18 [0.95–1.50] | 1.22 | 45/45 | 1.07 |
 | spambase | unit | 8.08 | 0/5 | – | – | 4/45 | 3.04 |
-| bank-marketing | unit | 10.36 | 5/5 | 3.78 [2.34–7.75] | 3.77 | 25/45 | 7.80 |
+| bank-marketing | unit | 10.36 | 5/5 | 3.78 [3.69–7.75] | 3.77 | 25/45 | 7.80 |
 | default-credit | unit | 9.95 | 5/5 | 6.93 [5.48–6.96] | 6.93 | 24/45 | 6.90 |
 | letter | unit | 9.55 | 0/5 | – | – | 11/45 | 2.73 |
 | tic-tac-toe | random | 6.51 | 0/5 | – | – | 1/45 | 0.70 |
-| breast-w | random | 6.19 | 1/5 | 0.75 | 0.72 | 18/45 | 0.96 |
+| breast-w | random | 6.19 | 5/5 | 0.87 [0.74–1.04] | 0.80 | 45/45 | 1.02 |
 | spambase | random | 8.08 | 0/5 | – | – | 0/45 | – |
-| bank-marketing | random | 10.36 | 5/5 | 3.73 [1.30–14.68] | 3.70 | 32/45 | 7.69 |
-| default-credit | random | 9.95 | 4/5 | 5.16 [2.75–9.43] | 5.19 | 30/45 | 5.76 |
+| bank-marketing | random | 10.36 | 5/5 | 3.73 [1.30–14.68] | 3.70 | 32/45 | 9.07 |
+| default-credit | random | 9.95 | 4/5 | 5.16 [2.75–9.43] | 5.19 | 30/45 | 5.95 |
 | letter | random | 9.55 | 0/5 | – | – | 13/45 | 1.19 |
 
 ![H1 gap](figures/h1_gap.png)
@@ -305,10 +327,11 @@ All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), 
 **What the gap looks like.**
 - Where it is defined for the selected λ (bank and default, 19 of 20 seeds), EC4.5 pays **1.3–14.7× (median 5.7×)** the training cost of the cheapest exact tree with at least its training accuracy. That is the same order as ln n ≈ 10, and one seed (bank, random costs, seed 1: 18.5 vs 1.26) exceeds it. Test-cost ratios agree to within 2%, so this is not overfitting of the cost.
 - This is **not a violation of ZG's theorem**. Their bound compares with the cheapest tree that *identifies* the classes (pure leaves), not with the cheapest tree of equal accuracy. On bank and default, EC4.5 grows depth 11–24 trees to separate noisy classes, while exact trees of depth 2–4 (median training cost 2.2) already reach the same training accuracy, only 1–4 points above the majority class. The measured gap mostly prices identification that buys no accuracy.
-- On the datasets that need deep trees (tic-tac-toe, spambase, letter, and 4 of 5 breast-w seeds), **no depth-≤4 exact tree reaches EC4.5's training accuracy**, so the gap is undefined there. H1 cannot be answered on these datasets from the existing runs.
-- Every number is a **lower bound** on the true gap: the reference is the cheapest tree in a finite (β, α, m, d) grid, capped at depth 4, not the true optimum min{cost : accuracy ≥ a}. The breast-w random value below 1 (0.75) shows this: there the grid simply lacks a cheap tree of that accuracy.
-- **Depth 5 in the reference pool.** `h1_gap.py` now adds the depth-5 fits of `experiments/depth5.py` (when `results/raw/optimal_cost_d5/` exists) to the exact reference pool, and writes [`results/h1_gap_d4_vs_d5.csv`](results/h1_gap_d4_vs_d5.csv): seeds with a defined gap and the median gap with the d ≤ 4 pool and the d ≤ 5 pool side by side. A bigger pool can only lower the reference cost, so the gap can only grow or become defined; that is the direction in which the d ≤ 4 numbers above are lower bounds. **Not run yet** (no data in the cloud session): the table above is still the depth-≤4 one. What it can change: on bank and default the selected EC4.5 trees already have depth-2–4 references, so depth 5 can only add cheaper ones of equal accuracy (gap up); on breast-w (1 of 5 seeds defined) it may define the gap on more seeds.
-- **Not done yet: the depth-capped comparison.** Running EC4.5 with max_depth ∈ {2, 3, 4} gives a like-for-like gap on every seed (Optimal (errors) at depth d is always a feasible reference). `python experiments/h1_gap.py --run-capped` does it on breast-w, bank and default, but it needs the OpenML datasets, which the session that wrote this section could not download.
+- On breast-w, the depth-5 trees define the gap on **all 10 seeds** (2 of 10 at depth ≤ 4): EC4.5 pays 0.74–1.50× (median 0.87 random, 1.18 unit) the cost of the cheapest exact tree of equal training accuracy, far below ln n ≈ 6.2. Where the greedy tree has to separate the classes (breast-w trains to 99–100%), it is close to the exact cost.
+- On the datasets that need deep trees (tic-tac-toe, spambase, letter), **no depth-≤4 exact tree reaches EC4.5's training accuracy**, so the gap is undefined there. H1 cannot be answered on these datasets from the existing runs.
+- Every number is a **lower bound** on the true gap: the reference is the cheapest tree in a finite (β, α, m, d) grid, capped at depth 4, not the true optimum min{cost : accuracy ≥ a}. The breast-w values below 1 (down to 0.74) show this: there the grid simply lacks a cheap tree of that accuracy.
+- **Depth 5 in the reference pool** ([`results/h1_gap_d4_vs_d5.csv`](results/h1_gap_d4_vs_d5.csv)). A bigger pool can only lower the reference cost, so the gap can only grow or become defined. Result: on breast-w the gap becomes defined on 5/5 seeds per cost setting (from 1/5), with a depth-5 reference on every seed. On bank, one seed per cost setting gets a cheaper depth-5 reference (bank unit seed min 2.34 → 3.69); the medians are unchanged (3.78 / 3.73). On default nothing changes (the depth-5 fits mostly timed out). The bank + default headline above (19 of 20 seeds, median 5.7×, 1.3–14.7×) is unchanged.
+- **Depth-capped comparison** (`h1_gap.py --run-capped`, run 10 Dec 2026; rows with `cap` = 2, 3, 4 in [`results/h1_gap.csv`](results/h1_gap.csv) and [`results/h1_gap_summary.csv`](results/h1_gap_summary.csv)). EC4.5 with max_depth ∈ {2, 3, 4} against the cheapest exact tree of the same or smaller depth with equal-or-better training accuracy: the like-for-like gap is **0.80–3.96×, median 1.87×** over 81 of the 90 selected (dataset, costs, cap, seed) rows, rising slowly with the cap (median 1.68 at d = 2, 1.75 at d = 3, 1.95 at d = 4). It is well below ln n (6.2–10.4) everywhere. The other 9 rows (bank and default, random costs) have an infinite ratio: the capped EC4.5 tree is no more accurate than the majority class on training, so a single leaf (cost 0) matches it; they are kept in the CSV and left out of the medians. Once depth is held fixed, the greedy is within about 2× of the exact cost; the 4–7× gaps of the uncapped trees come from depth spent on identification that buys no accuracy.
 
 ## Cost-sensitive model selection
 
@@ -364,11 +387,11 @@ Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`res
 - **The cost ranking is robust.** One of our two methods is the cheapest in 11 or 12 of the 12 (dataset, cost) settings under every rule except `auc_budget2` (9 of 12; Optimal (errors) and C4.5 take the other 3). Optimal-J's median cost ratio to EC4.5 is 0.30–0.42 under every rule.
 - **On the deep datasets a budget narrows the accuracy gap.** With unit costs, the J rule at β = 0.001 changes almost nothing on tic-tac-toe, spambase and letter. Under a 4-test budget, CART and C4.5 lose their depth: Optimal-J is within 1 point of the best within-budget method on spambase and letter (unit costs), but tic-tac-toe stays 8 points behind CART (79.8 vs 87.7). Full numbers in the per-rule tables.
 
-**Caveat.** The budget rule is unfair to EC4.5 as gridded: λ alone cannot make it shallow. Depth-capped EC4.5 (`python experiments/h1_gap.py --run-capped`, not yet run, see H1) would give it feasible candidates under the budget, and should be added to this comparison when it is run.
+**Caveat.** The budget rule is unfair to EC4.5 as gridded: λ alone cannot make it shallow. Depth-capped EC4.5 fits now exist (`results/raw/ec45_capped/`, from `h1_gap.py --run-capped`, see H1), but `selection.py` only reads `results/all_configs.csv`, so they are **not yet** among its candidates; re-running it on 10 Dec 2026 changed nothing. Adding them needs a small change to `selection.py` (load the capped rows as extra EC4.5 configurations).
 
 ## 6. What we would do with more time
 
-1. **Speed:** ~~depth-2 counts in Numba~~ done (§4.5, 2.7–4.5×). Depth 5 is now feasible on breast-w and bank but takes ~14 min per fit on default-sized data (§4.2, depth 5). Left: port the cache and recursion to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
+1. **Speed:** ~~depth-2 counts in Numba~~ done (§4.5, 1.8–3.6× on real data). Depth 5 runs in seconds on breast-w and 9–13 min per fit on bank at β = 0.003, but times out (> 15 min) on default and on bank at β = 0.0003 (§4.2, depth 5). Left: port the cache and recursion to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
 2. **Better upper bounds where they matter.** Feed the greedy bound into the *depth-2 solver*, e.g. skip pair counts when the cheap bound exceeds the budget. That is where the time goes, so the warm start could help there.
 3. **Attribute-level costs** (pay once per original attribute) with the extended cache key from §2.1, which is closer to real medical-test costs. The decomposition needs the set of paid attributes in the state.
 4. ~~**Selection by cost-sensitive risk**~~ done on the existing runs ("Cost-sensitive model selection"). Left: add depth-capped EC4.5 to the budget rule, and fit leaves for ranking (e.g. a weighted or AUC-aware leaf objective) on the imbalanced datasets.

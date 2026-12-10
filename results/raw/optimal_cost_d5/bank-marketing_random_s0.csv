@@ -1,0 +1,3 @@
+method,dataset,seed,costs,d,beta,alpha_frac,alpha,m,status,train_time,train_acc,train_auc,train_cost,val_acc,val_auc,val_cost,test_acc,test_auc,test_cost,n_nodes,n_splits,depth,train_J_per_example,solver_calls
+optimal_cost,bank-marketing,0,random,5,0.003,0.0,0.0,1,ok,567.8595933998004,0.8941447846557335,0.5937208217229202,2.7752709577527095,0.8918380889183809,0.5914840077129684,2.8349922583499225,0.8916288842198385,0.5926958391975502,2.7903350657967487,25.0,12.0,5.0,0.11418102821752457,163702.0
+optimal_cost,bank-marketing,0,random,5,0.0003,0.0,0.0,1,timeout,332.0464443999808,,,,,,,,,,,,,,

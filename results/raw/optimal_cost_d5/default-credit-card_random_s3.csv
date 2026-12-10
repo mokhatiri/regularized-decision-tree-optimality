@@ -1,0 +1,3 @@
+method,dataset,seed,costs,d,beta,alpha_frac,alpha,m,status,train_time,train_acc,train_auc,train_cost,val_acc,val_auc,val_cost,test_acc,test_auc,test_cost,n_nodes,n_splits,depth,train_J_per_example,solver_calls
+optimal_cost,default-credit-card,3,random,5,0.003,0.0,0.0,1,ok,882.4728147999849,0.8117142857142857,0.6544419284319685,3.446761904761905,0.8003333333333333,0.6353016947928701,3.417333333333333,0.8035,0.6386528230365368,3.438,45.0,22.0,5.0,0.198626,376777.0
+optimal_cost,default-credit-card,3,random,5,0.0003,0.0,0.0,1,timeout,17.470848300028592,,,,,,,,,,,,,,

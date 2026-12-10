@@ -1,4 +1,8 @@
 data,dataset,depth,n_train,n_distinct,n_features,alpha,beta,min_leaf,costs,seed,J,J_equal,tree_equal,search_nodes,time_python_s,time_numba_s,speedup,numba_compile_s,repeats,machine
+real,bank-marketing,3,31647,24299,76,0.0,0.003,1,unit,0,3342.239,True,True,142,2.5645,1.4511,1.77,11.67,3,"Windows AMD64, 8 cpus, py 3.14.3"
+real,bank-marketing,4,31647,24299,76,0.0,0.003,1,unit,0,3310.164,True,True,9216,75.8298,24.4557,3.1,11.67,1,"Windows AMD64, 8 cpus, py 3.14.3"
+real,breast-cancer-wisconsin,3,489,242,45,0.0,0.003,1,unit,0,14.401,True,True,61,0.0796,0.0295,2.7,11.67,3,"Windows AMD64, 8 cpus, py 3.14.3"
+real,breast-cancer-wisconsin,4,489,242,45,0.0,0.003,1,unit,0,8.813,True,True,1492,2.1322,0.5911,3.61,11.67,3,"Windows AMD64, 8 cpus, py 3.14.3"
 synthetic,bank-marketing,3,31647,31637,76,0.0,0.003,1,unit,0,3303.897,True,True,136,0.781,0.2888,2.7,0.3,3,"Linux x86_64, 4 cpus, py 3.13.18"
 synthetic,bank-marketing,4,31647,31637,76,0.0,0.003,1,unit,0,3279.462,True,True,8492,31.6222,6.9795,4.53,0.3,1,"Linux x86_64, 4 cpus, py 3.13.18"
 synthetic,breast-cancer-wisconsin,3,489,489,45,0.0,0.003,1,unit,0,90.768,True,True,81,0.0257,0.0094,2.73,0.3,3,"Linux x86_64, 4 cpus, py 3.13.18"
