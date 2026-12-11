@@ -98,7 +98,7 @@ We implement the paper's formula. The compat mode reproduces the code and matche
 
 ## 3. Verification (tests must pass before experiments)
 
-`python -m pytest tests` gives **865 passed** (9 oracle tests skip; 193 check the Numba backend, §4.5; 450 check attribute-level costs, see "Attribute-level costs"). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
+`python -m pytest tests` gives **877 passed** (9 oracle tests skip; 193 check the Numba backend, §4.5; 450 check attribute-level costs, see "Attribute-level costs"; 12 check the real-cost loader and experiment, see "Real test costs"). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
 
 | Test | What it establishes |
 |---|---|
@@ -414,6 +414,38 @@ Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`res
 - Per-test accounting overstates the true cost of the per-test trees by about 17%, and of EC4.5's deeper trees by 32–48%. The cost tables in §4 are therefore conservative for every method, and more so for EC4.5.
 - The fit time is about the same (bank: 0.16 vs 0.19 s per depth-3 fit).
 
+## Real test costs
+
+**Data and prices.** Three UCI medical datasets for which Turney (1995) published the price of every test (JAIR 2, 369–409, Appendix A, Tables 17, 19, 21; the `costs/*.cost` files distributed with the UCI data). Prices are Canadian dollars from the Ontario Health Insurance fee schedule. They are hard-coded in `costtree/data.py` (`TURNEY_COSTS`) and selected with `load_split(name, seed, "real")`.
+
+| dataset (OpenML id) | rows / train | tests | prices |
+|---|---|---|---|
+| heart-cleveland (49) | 303 / 212 | 13 | $1 (age, sex, chest pain, blood pressure), $5.20–7.27 (blood), $15.50 (ECG), $87.30 (exercise test), $100.90 (fluoroscopy), $102.90 (thallium) |
+| hepatitis (55) | 155 / 108 | 19 | $1 (history and exam, histology question), $7.27 (four blood tests), $8.30 (protime) |
+| pima-diabetes (37) | 768 / 537 | 8 | $1, except glucose $17.61 and insulin $22.78 |
+
+- Costs are **attribute-level** (Thursday's mode, "Attribute-level costs"): a patient pays a test once, however many of its bins the path uses. Optimal-J and EC4.5 optimise that directly; CART ignores costs. The hybrid has no attribute-level mode yet, so it is fitted with per-test costs and scored like the others.
+- We use Turney's standalone prices and **ignore his group discounts** (a second blood test from the same draw, or a second reading of the same exercise test, is cheaper). Every cost below is therefore an upper bound on Turney's accounting; the exercise-test group on heart is where this matters most.
+- Prices are integers in cents for the solver. β is quoted per dollar: β = 0.001/$ means $1,000 of tests are worth one error. Grid: β ∈ {0.0001, …, 0.1}/$ (7 values), α as in §4.1, m ∈ {1, θN}, d ∈ {2, 3, 4}. Hybrid: top 1–2 levels, exact depth 3, β ∈ {0.001, …, 0.03}/$.
+- Selection is the rule of §4.1 (best validation accuracy − 1%, then lowest validation cost). The validation sets are tiny (30 / 15 / 77 rows), so expect noisy selection.
+
+**Results.** OpenML and the UCI archive are blocked from the cloud session (11 Dec), so the table below is from **schema-matched synthetic stand-ins**: the same columns, types, sizes and class balance, with a made-up label that depends on a few columns. It shows that the pipeline runs and the order of magnitude of the run time, **not** anything about the medical data. Real numbers: `python experiments/real_costs.py` (about 2 minutes), which writes `results/real_costs{,_summary,_h1_gap,_h1_summary}.csv`; then replace this table.
+
+| synthetic stand-in, 5 seeds | CART | EC4.5 | Optimal (errors) | Optimal-J | hybrid |
+|---|---|---|---|---|---|
+| heart: test acc / $ per patient | 76.1% / $193 | 60.0% / $6.7 | 76.7% / $206 | 75.4% / $111 | 61.3% / $5.6 |
+| hepatitis | 77.5% / $10.0 | 78.8% / $3.9 | 69.4% / $9.1 | 76.9% / $4.5 | 80.0% / $2.6 |
+| pima | 73.6% / $19.7 | 66.6% / $3.7 | 73.9% / $18.8 | 71.2% / $11.0 | 69.1% / $3.8 |
+
+H1 on the stand-ins (EC4.5 cost ÷ cheapest exact tree of equal or better training accuracy, selected λ, median over seeds): capped at depth 2/3/4, heart 1.27 / 1.16 / 1.98, hepatitis ∞ / 1.43 / 1.34, pima 0.91 / 1.10 / 1.36. Uncapped EC4.5 (depth 7–15) is out of reach of the depth ≤ 4 pool on 14 of 15 seeds.
+
+**How to read it (what to look for in the real run).**
+- With prices that span two orders of magnitude, the β trade-off is real: on the heart stand-in Optimal-J keeps the cost-blind trees' accuracy within about a point and roughly halves the bill, mainly by dropping the $87–103 tests. Whether the real heart data allows this depends on how much the thallium and fluoroscopy tests carry; in the literature they are among the most informative.
+- EC4.5 and the hybrid are cheapest by far but, on these stand-ins, lose 7–16 points on heart and pima: the selection rule takes the cheapest tree within 1% of the best *validation* accuracy, and with 30 validation rows that tolerance is less than one patient. On the real data, check `real_costs.csv` for the whole λ path before concluding anything about EC4.5.
+- Per-test accounting would overstate the bill by 1.0–2.2× here (column `test_cost_test`), most for EC4.5 (deep trees re-test the same column).
+- H1 values below 1 (pima, depth 2) mean the EC4.5 tree is cheaper than every exact tree in the finite (β, α, m) grid with the same accuracy: the grid's reference is not the true constrained optimum (same caveat as in the H1 section). ∞ means the exact reference is a single leaf at cost 0.
+- Run time: at most 0.7 s per fit, about 110 s for everything (4-core Linux, Numba).
+
 ## 6. What we would do with more time
 
 1. **Speed:** ~~depth-2 counts in Numba~~ done (§4.5, 1.8–3.6× on real data). Depth 5 runs in seconds on breast-w and 9–13 min per fit on bank at β = 0.003, but times out (> 15 min) on default and on bank at β = 0.0003 (§4.2, depth 5). Left: port the cache and recursion to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
@@ -421,13 +453,13 @@ Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`res
 3. ~~**Attribute-level costs**~~ done for Optimal-J and EC4.5 ("Attribute-level costs"; derivation §7). Left: real-data numbers (`python experiments/attr_costs.py`), the hybrid (frontier subtrees need their path's paid set), and the attribute case in the Numba depth-2 kernel.
 4. ~~**Selection by cost-sensitive risk**~~ done on the existing runs ("Cost-sensitive model selection"). Left: add depth-capped EC4.5 to the budget rule, and fit leaves for ranking (e.g. a weighted or AUC-aware leaf objective) on the imbalanced datasets.
 5. **Deeper hybrid:** search the frontier depth and exact depth jointly. Use the hybrid's tree as a warm start for a deeper exact search.
-6. **Real cost data** (e.g. the UCI medical datasets with published test costs) and more seeds for the small datasets, where one test example is 0.5–0.7 points.
+6. ~~**Real cost data**~~ pipeline done ("Real test costs": heart, hepatitis, pima with Turney's prices). Left: the real-data run (`python experiments/real_costs.py`), Turney's group discounts (a set-dependent cost, like the paid set of §7 in the derivation), the hybrid with attribute-level costs, and more seeds or repeated cross-validation for the small datasets, where one test example is 0.5–3 points.
 
 ## 7. Reproducing
 
 ```bash
 pip install -r requirements.txt          # Python 3.12
-python -m pytest tests                   # 874 tests (9 oracle tests skip without the env vars below)
+python -m pytest tests                   # 886 tests (9 oracle tests skip without the env vars below)
 python experiments/run_experiments.py --jobs 3    # results/raw/<method>/*.csv, resumable
 python experiments/analyze.py                     # results/*.csv, results/summary_*.md, figures/*.png
 python experiments/selection.py                   # results/summary_selection_*.md (cost-sensitive selection rules)
@@ -435,6 +467,7 @@ python experiments/speedup.py                     # results/speedup.csv (Numba v
 python experiments/depth5.py                      # results/depth5*.csv: Optimal-J at depth 5 (~75 min, 4 workers)
 python experiments/h1_gap.py                      # H1 gap, now with the depth-5 references
 python experiments/attr_costs.py                  # results/attr_costs*.csv: attribute-level vs per-test costs, depth 3 (minutes)
+python experiments/real_costs.py                  # results/real_costs*.csv: Turney's real test costs, all methods + H1 (~2 min)
 ```
 
 - Datasets are downloaded from OpenML on first use and cached in `data_cache/`.

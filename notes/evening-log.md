@@ -117,3 +117,21 @@ One entry per evening session on branch `evening-work`.
 - **Mohammed to run locally**: `python experiments/attr_costs.py` (a few minutes; needs `data_cache/`), then replace the synthetic table in REPORT "Attribute-level costs" with `results/attr_costs_summary.csv` / `results/attr_costs_paired.csv`.
 - Hybrid with attribute costs (raises NotImplementedError); Numba kernel for the attribute depth-2 case; tighter P reduction (drop attributes constant on D) and a tighter cheap bound.
 - Attribute index is parsed from feature names (`col=value`, `col in [a,b)`); a column name containing "=" would be split wrongly. Not checked against the real feature names (no data here): worth a glance at `attribute_index(split.feature_names)` on bank before trusting the run.
+
+## Fri 11 Dec 2026 — evening 6/7: real test costs (REPORT §6 item 6)
+
+**Done**
+- `costtree/data.py`: three UCI medical datasets with Turney's (1995, JAIR 2, Appendix A) published test prices: heart-cleveland (OpenML 49), hepatitis (55), pima-diabetes (37). `TURNEY_COSTS` (standalone CAD prices, group discounts ignored), `real_attribute_costs` (cents, one price per column, unknown column = KeyError), `attribute_names`, and `load_split(..., cost_setting="real")`, which also sets `Split.attributes`. Prices checked against the paper's appendix text (the UCI `.cost` files themselves were not readable from here).
+- Thursday's attribute-level mode is used (evening-log says it works; 865 tests). Optimal-J and EC4.5 optimise attribute-level cost; the hybrid has no attribute mode, so it is fitted per-test and scored attribute-level (said in the REPORT).
+- `experiments/real_costs.py`: CART, EC4.5 (uncapped + capped 2/3/4), Optimal (errors), Optimal-J (d ≤ 4, 7 β per dollar × α × m), hybrid, 5 seeds; H1 gap via `h1_gap.gap_rows`. `--synthetic` builds schema-matched stand-ins (same columns, types, sizes, class balance).
+- `tests/test_real_costs.py` (12 tests). Suite: 865 passed + 9 skipped before, 877 passed + 9 skipped after.
+- REPORT: new section "Real test costs" before §6, §6 item 6, §7 command, test counts. `results/real_costs_synthetic*.csv` committed.
+
+**Key numbers** (synthetic stand-ins only: OpenML and archive.ics.uci.edu both 403 from the cloud on 11 Dec)
+- Heart stand-in: Optimal-J 75.4% at $111 per patient vs CART 76.1% / $193 and Optimal (errors) 76.7% / $206; EC4.5 60.0% / $6.7.
+- H1, capped EC4.5, selected λ, median: heart 1.27 / 1.16 / 1.98 (d = 2/3/4), hepatitis ∞ / 1.43 / 1.34, pima 0.91 / 1.10 / 1.36. Uncapped: no depth ≤ 4 reference on 14/15 seeds.
+- Whole run ≈ 110 s, max 0.7 s per fit.
+
+**Left open**
+- **Mohammed to run locally**: `python experiments/real_costs.py` (≈ 2 min, downloads 3 small OpenML datasets), then replace the synthetic table and H1 line in REPORT "Real test costs" with `results/real_costs_summary.csv` and `results/real_costs_h1_summary.csv`, and rewrite the "How to read it" bullets from the real numbers. If it raises KeyError "no published cost for column(s)", OpenML's column names differ from the ones checked on 11 Dec (feature lists of ids 49/55/37): add the alias in `TURNEY_COSTS`.
+- Turney's group discounts (set-dependent costs), hybrid with attribute costs, repeated CV for these tiny validation sets (15–77 rows), thyroid / BUPA liver (also priced by Turney) not added.

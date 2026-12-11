@@ -3,6 +3,7 @@
 Pipeline for one dataset and one random seed:
 
     load (OpenML) -> stratified 70/10/20 split -> impute -> binarise (fit on train)
+    (cost_setting "real": Turney's published test costs, see TURNEY_COSTS)
     -> uint8 binary matrices + per-binary-feature test costs
 
 Binarisation follows ZG's `gen-data.ipynb`:
@@ -41,7 +42,49 @@ DATASETS = {
     # 26 classes are far too many for leaves of a depth<=4 tree; we use the
     # standard binary variant "letter.p2" (A-M vs N-Z, Caruana & Niculescu-Mizil 2006).
     "letter": dict(data_id=6, positive=list("ABCDEFGHIJKLM")),
+    # Medical datasets with published per-test costs (Turney 1995, see TURNEY_COSTS).
+    # heart-c = UCI Cleveland heart disease (303 rows); class 1 = any narrowing (num > 0).
+    "heart-cleveland": dict(data_id=49, positive=[">50_1", ">50_2", ">50_3", ">50_4"]),
+    "hepatitis": dict(data_id=55),                         # 155 rows; 1 = DIE (minority)
+    "pima-diabetes": dict(data_id=37),                     # 768 rows; 1 = tested_positive
 }
+
+# --------------------------------------------------------------------------
+# Real test costs
+# --------------------------------------------------------------------------
+# Turney, P. D. (1995). Cost-sensitive classification: empirical evaluation of a
+# hybrid genetic decision tree induction algorithm. JAIR 2, 369-409
+# (Appendix A, Tables 17, 19, 21), distributed with the UCI data sets as
+# <name>/costs/<name>.cost.  Costs are Canadian dollars from the Ontario Health
+# Insurance Program fee schedule, for each test *considered individually*: we use
+# these standalone ("full") costs and ignore Turney's group discounts
+# (<name>.expense / .group: tests sharing a blood draw or an exercise test cost
+# less after the first one), so the true cost of a tree is never above ours.
+# Keys are the OpenML column names (case-insensitive).
+TURNEY_COSTS = {
+    "heart-cleveland": {
+        "age": 1.00, "sex": 1.00, "cp": 1.00, "trestbps": 1.00,
+        "chol": 7.27, "fbs": 5.20,                 # blood tests (group A)
+        "restecg": 15.50,
+        "thalach": 102.90, "thal": 102.90,         # group B (thallium scan)
+        "exang": 87.30, "oldpeak": 87.30, "slope": 87.30,   # group C (exercise test)
+        "ca": 100.90,                              # fluoroscopy
+    },
+    "hepatitis": {
+        "age": 1.00, "sex": 1.00, "steroid": 1.00, "antivirals": 1.00, "fatigue": 1.00,
+        "malaise": 1.00, "anorexia": 1.00, "liver_big": 1.00, "liver_firm": 1.00,
+        "spleen_palpable": 1.00, "spiders": 1.00, "ascites": 1.00, "varices": 1.00,
+        "bilirubin": 7.27, "alk_phosphate": 7.27, "sgot": 7.27, "albumin": 7.27,
+        "protime": 8.30,
+        "histology": 1.00,     # Turney prices the yes/no question, not the biopsy
+    },
+    "pima-diabetes": {
+        "preg": 1.00, "plas": 17.61, "pres": 1.00, "skin": 1.00, "insu": 22.78,
+        "mass": 1.00, "pedi": 1.00, "age": 1.00,
+    },
+}
+REAL_COST_DATASETS = list(TURNEY_COSTS)
+COST_UNIT = 100        # solver costs must be integers: real costs are stored in cents
 
 
 # --------------------------------------------------------------------------
@@ -202,6 +245,34 @@ def make_attribute_costs(attributes: np.ndarray, setting: str = "unit", seed: in
     return per_attr[attributes]
 
 
+def attribute_names(feature_names) -> list:
+    """Original column name of every attribute id of `attribute_index`."""
+    names = {}
+    for name, a in zip(feature_names, attribute_index(feature_names)):
+        m = re.match(r"^(.*) in \[[^\[\]]*\)$", name)
+        names.setdefault(int(a), m.group(1) if m else name.split("=", 1)[0])
+    return [names[a] for a in range(len(names))]
+
+
+def real_attribute_costs(name: str, feature_names):
+    """(attributes, costs) for a dataset with published test costs.
+
+    `costs[f]` is the Turney cost of test f's original column in cents
+    (COST_UNIT per dollar), equal for all tests of one column, so the vector
+    serves both accountings: per-test (every binary test pays) and
+    attribute-level (`attributes`; each column paid once per path).
+    Raises KeyError if a column has no published cost.
+    """
+    table = {k.lower(): v for k, v in TURNEY_COSTS[name].items()}
+    attributes = attribute_index(feature_names)
+    cols = attribute_names(feature_names)
+    missing = [c for c in cols if c.lower() not in table]
+    if missing:
+        raise KeyError(f"{name}: no published cost for column(s) {missing}")
+    per_attr = np.array([int(round(table[c.lower()] * COST_UNIT)) for c in cols], dtype=np.int64)
+    return attributes, per_attr[attributes]
+
+
 def merge_rows(X: np.ndarray, y: np.ndarray, n_classes: int):
     """Merge identical feature vectors.
 
@@ -231,6 +302,7 @@ class Split:
     y_test: np.ndarray
     feature_names: list
     costs: np.ndarray
+    attributes: np.ndarray | None = None    # set for cost_setting='real'
 
 
 def load_split(name: str, seed: int, cost_setting: str = "unit",
@@ -264,5 +336,11 @@ def load_split(name: str, seed: int, cost_setting: str = "unit",
         keep = np.sort(keep)
         parts["X_train"], parts["y_train"] = parts["X_train"][keep], parts["y_train"][keep]
 
-    costs = make_costs(len(names), cost_setting, seed=1000 + seed)
-    return Split(name=name, seed=seed, feature_names=names, costs=costs, **parts)
+    attributes = None
+    if cost_setting == "real":
+        # Turney's published costs (cents), per column; see real_attribute_costs
+        attributes, costs = real_attribute_costs(name, names)
+    else:
+        costs = make_costs(len(names), cost_setting, seed=1000 + seed)
+    return Split(name=name, seed=seed, feature_names=names, costs=costs,
+                 attributes=attributes, **parts)
