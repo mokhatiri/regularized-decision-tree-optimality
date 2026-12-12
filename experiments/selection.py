@@ -25,6 +25,12 @@ Outputs
   results/summary_selection.csv           mean / std over seeds per rule
   results/summary_selection_<rule>.md     summary tables (both cost settings) per rule
   results/selection_comparison.md         compact cross-rule table for bank and default
+  figures/selection_budget.png            AUC vs cost under the 4-test budget, bank and default
+
+If results/raw/ec45_capped/ exists (python experiments/h1_gap.py --run-capped),
+one more method, "EC4.5 + depth cap", is selected from the uncapped EC4.5 grid
+plus the capped fits (max_depth 2/3/4), on the datasets that have them.  The
+plain EC4.5 rows do not change.
 """
 from __future__ import annotations
 
@@ -35,11 +41,12 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from experiments.common import COSTS, DATASETS, RESULTS, select  # noqa: E402
+from experiments.common import COSTS, DATASETS, FIGURES, RESULTS, select  # noqa: E402
 
 METHOD_LABEL = {
     "cart": "CART", "c45": "C4.5", "ec45": "EC4.5 (ZG)", "optimal_plain": "Optimal (errors)",
     "optimal_cost": "Optimal-J (ours)", "hybrid": "Hybrid (ours)",
+    "ec45_cap": "EC4.5 + depth cap",
 }
 METHODS = list(METHOD_LABEL)
 DATA_LABEL = {"tic-tac-toe": "tic-tac-toe", "breast-cancer-wisconsin": "breast-w",
@@ -49,6 +56,37 @@ DATA_LABEL = {"tic-tac-toe": "tic-tac-toe", "breast-cancer-wisconsin": "breast-w
 MEAN_TEST_COST = {"unit": 1.0, "random": 5.5}
 J_BETAS = [0.001, 0.01]
 AUC_BUDGETS = [2, 4]                 # in tests' worth of cost
+
+
+# --------------------------------------------------------------------------
+# Candidates
+# --------------------------------------------------------------------------
+def load_capped(raw_dir):
+    """Depth-capped EC4.5 fits (h1_gap.py --run-capped), or an empty frame."""
+    if not os.path.isdir(raw_dir):
+        return pd.DataFrame()
+    files = sorted(f for f in os.listdir(raw_dir) if f.endswith(".csv"))
+    if not files:
+        return pd.DataFrame()
+    return pd.concat([pd.read_csv(os.path.join(raw_dir, f)) for f in files], ignore_index=True)
+
+
+def add_capped_ec45(allc, capped):
+    """Add method "ec45_cap": EC4.5's candidates widened by a depth cap.
+
+    Its candidates are the uncapped EC4.5 grid (lambda only, cap = inf) plus the
+    capped fits (lambda x max_depth in {2, 3, 4}), for the (dataset, costs, seed)
+    groups that have capped fits.  The plain "ec45" rows are left unchanged, so
+    every earlier table stays as it was and the capped variant is one more row.
+    """
+    if capped is None or capped.empty:
+        return allc
+    keys = capped[["dataset", "costs", "seed"]].drop_duplicates()
+    base = allc[allc["method"] == "ec45"].merge(keys, on=["dataset", "costs", "seed"])
+    base = base.assign(cap=np.inf)
+    cap = capped.assign(method="ec45_cap")
+    wide = pd.concat([base.assign(method="ec45_cap"), cap], ignore_index=True, sort=False)
+    return pd.concat([allc, wide], ignore_index=True, sort=False)
 
 
 # --------------------------------------------------------------------------
@@ -194,8 +232,52 @@ def comparison_table(summ, datasets=("bank-marketing", "default-credit-card")):
     return "\n".join(lines) + "\n"
 
 
+METHOD_COLOR = {"cart": "#8a8a8a", "c45": "#b0b0b0", "ec45": "#257de0", "ec45_cap": "#6c5ce7",
+                "optimal_plain": "#f4b400", "optimal_cost": "#f47230", "hybrid": "#00b894"}
+METHOD_MARKER = {"cart": "s", "c45": "D", "ec45": "o", "ec45_cap": "v", "optimal_plain": "P",
+                 "optimal_cost": "*", "hybrid": "^"}
+
+
+def plot_budget(summ, path, rule="auc_budget4", datasets=("bank-marketing", "default-credit-card")):
+    """Test AUC vs test expected cost of every method under one selection rule,
+    one panel per (dataset, costs).  The dashed line is the rule's budget."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    k = int(rule.replace("auc_budget", "")) if rule.startswith("auc_budget") else None
+    panels = [(d, c) for c in COSTS for d in datasets]
+    fig, axes = plt.subplots(1, len(panels), figsize=(3.2 * len(panels), 3.2))
+    axes = np.atleast_1d(axes)
+    for ax, (ds, costs) in zip(axes, panels):
+        sub = summ[(summ.rule == rule) & (summ.costs == costs) & (summ.dataset == ds)]
+        for m in METHODS:
+            r = sub[sub.method == m]
+            if r.empty:
+                continue
+            ax.scatter(r.test_cost_mean, r.test_auc_mean, s=70 if m == "optimal_cost" else 40,
+                       color=METHOD_COLOR[m], marker=METHOD_MARKER[m], label=METHOD_LABEL[m],
+                       edgecolor="white", linewidth=0.5, zorder=3)
+        if k is not None:
+            ax.axvline(k * MEAN_TEST_COST[costs], color="black", ls="--", lw=0.8)
+        ax.set_title(f"{DATA_LABEL[ds]}, {costs} costs", fontsize=9)
+        ax.set_xlabel("expected test cost")
+        ax.grid(alpha=0.3)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set_ylabel("test ROC AUC")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=len(labels), frameon=False, fontsize=8)
+    fig.text(0.5, -0.03, f"rule `{rule}`, mean of 5 seeds; dashed line = budget (rows right of it are over budget)",
+             ha="center", fontsize=8, color="#8a8a8a")
+    fig.tight_layout(rect=(0, 0, 1, 0.88))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
 def main():
     allc = pd.read_csv(os.path.join(RESULTS, "all_configs.csv"))
+    allc = add_capped_ec45(allc, load_capped(os.path.join(RESULTS, "raw", "ec45_capped")))
     rule_map = rules()
     sel = select_all(allc, rule_map)
     sel.to_csv(os.path.join(RESULTS, "selected_selection.csv"), index=False)
@@ -206,6 +288,7 @@ def main():
             f.write(markdown_rule(summ, name, desc))
     with open(os.path.join(RESULTS, "selection_comparison.md"), "w", encoding="utf-8") as f:
         f.write(comparison_table(summ))
+    plot_budget(summ, os.path.join(FIGURES, "selection_budget.png"))
     pd.set_option("display.width", 220)
     print(summ.pivot_table(index=["costs", "dataset", "method"], columns="rule",
                            values=["test_auc_mean", "test_cost_mean"]).round(3).to_string())

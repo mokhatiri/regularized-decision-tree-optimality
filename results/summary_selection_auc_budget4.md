@@ -22,11 +22,12 @@ Rule: max validation AUC s.t. expected cost ≤ 4 tests (4 unit / 22 random). Sa
 | method | accuracy | ROC AUC | expected cost | #nodes | depth | seeds within budget |
 |---|---|---|---|---|---|---|
 | CART | 93.9 ± 1.7 | 0.947 | 3.64 ± 0.39 | 21.4 | 4.4 | 5/5 |
-| C4.5 | 93.3 ± 2.4 | **0.957** | 2.93 ± 0.61 | 23.0 | 4.0 | 5/5 |
+| C4.5 | 93.3 ± 2.4 | 0.957 | 2.93 ± 0.61 | 23.0 | 4.0 | 5/5 |
 | EC4.5 (ZG) | 93.6 ± 3.5 | 0.935 | 3.82 ± 0.23 | 60.2 | 7.6 | 5/5 |
 | Optimal (errors) | 92.9 ± 1.8 | 0.937 | 2.18 ± 0.40 | 8.2 | 2.2 | 5/5 |
 | Optimal-J (ours) | 93.9 ± 1.8 | 0.952 | **1.71 ± 0.40** | 9.0 | 3.2 | 5/5 |
 | Hybrid (ours) | **94.6 ± 2.7** | 0.942 | 2.62 ± 0.48 | 27.4 | 5.6 | 5/5 |
+| EC4.5 + depth cap | 94.3 ± 2.4 | **0.970** | 3.10 ± 0.51 | 25.8 | 4.4 | 5/5 |
 
 **spambase**
 
@@ -49,6 +50,7 @@ Rule: max validation AUC s.t. expected cost ≤ 4 tests (4 unit / 22 random). Sa
 | Optimal (errors) | **90.0 ± 0.3** | 0.719 | 4.00 ± 0.00 | 31.0 | 4.0 | 5/5 |
 | Optimal-J (ours) | 89.9 ± 0.3 | 0.793 | **2.90 ± 0.55** | 21.4 | 4.0 | 5/5 |
 | Hybrid (ours) | 89.9 ± 0.1 | 0.823 | 3.28 ± 0.13 | 36.6 | 5.0 | 5/5 |
+| EC4.5 + depth cap | 89.6 ± 0.6 | 0.857 | 4.00 ± 0.00 | 29.8 | 4.0 | 5/5 |
 
 **default-credit**
 
@@ -60,6 +62,7 @@ Rule: max validation AUC s.t. expected cost ≤ 4 tests (4 unit / 22 random). Sa
 | Optimal (errors) | **81.3 ± 0.5** | 0.707 | 4.00 ± 0.00 | 31.0 | 4.0 | 5/5 |
 | Optimal-J (ours) | 81.2 ± 0.3 | 0.705 | 2.85 ± 0.46 | 21.4 | 3.6 | 5/5 |
 | Hybrid (ours) | 81.2 ± 0.5 | 0.714 | **2.47 ± 0.17** | 18.2 | 4.0 | 5/5 |
+| EC4.5 + depth cap | 80.9 ± 0.4 | 0.730 | 4.00 ± 0.00 | 30.6 | 4.0 | 5/5 |
 
 **letter (A-M vs N-Z)**
 
@@ -96,6 +99,7 @@ Rule: max validation AUC s.t. expected cost ≤ 4 tests (4 unit / 22 random). Sa
 | Optimal (errors) | 92.9 ± 1.8 | 0.937 | 13.67 ± 3.82 | 8.2 | 2.2 | 5/5 |
 | Optimal-J (ours) | **94.3 ± 1.3** | 0.949 | 7.89 ± 4.56 | 10.2 | 2.8 | 5/5 |
 | Hybrid (ours) | 93.4 ± 1.9 | 0.947 | **4.02 ± 0.95** | 9.4 | 3.6 | 5/5 |
+| EC4.5 + depth cap | 93.3 ± 3.7 | 0.967 | 6.06 ± 1.80 | 22.6 | 3.8 | 5/5 |
 
 **spambase**
 
@@ -118,17 +122,19 @@ Rule: max validation AUC s.t. expected cost ≤ 4 tests (4 unit / 22 random). Sa
 | Optimal (errors) | **89.9 ± 0.3** | 0.716 | 16.67 ± 5.29 | 27.8 | 3.8 | 5/5 |
 | Optimal-J (ours) | 89.9 ± 0.3 | 0.758 | 9.26 ± 2.97 | 23.4 | 4.0 | 5/5 |
 | Hybrid (ours) | 89.4 ± 0.2 | 0.696 | **5.20 ± 2.48** | 28.6 | 4.8 | 5/5 |
+| EC4.5 + depth cap | 89.4 ± 0.4 | 0.809 | 11.74 ± 6.09 | 203.8 | 8.0 | 5/5 |
 
 **default-credit**
 
 | method | accuracy | ROC AUC | expected cost | #nodes | depth | seeds within budget |
 |---|---|---|---|---|---|---|
-| CART | 80.9 ± 0.5 | **0.721** | 19.51 ± 1.97 | 16.2 | 3.2 | 5/5 |
+| CART | 80.9 ± 0.5 | 0.721 | 19.51 ± 1.97 | 16.2 | 3.2 | 5/5 |
 | C4.5 | 80.9 ± 0.4 | 0.715 | 18.99 ± 2.65 | 16.6 | 3.0 | 5/5 |
 | EC4.5 (ZG) | 79.7 ± 0.9 | 0.695 | 25.21 ± 2.55 | 846.6 | 20.2 | 1/5 |
 | Optimal (errors) | 81.2 ± 0.4 | 0.701 | 14.04 ± 4.31 | 18.2 | 3.0 | 5/5 |
 | Optimal-J (ours) | **81.4 ± 0.4** | 0.706 | 8.92 ± 1.81 | 19.4 | 3.8 | 5/5 |
 | Hybrid (ours) | 80.8 ± 0.6 | 0.683 | **6.36 ± 1.50** | 28.6 | 4.6 | 5/5 |
+| EC4.5 + depth cap | 80.7 ± 0.6 | **0.726** | 12.66 ± 6.12 | 199.0 | 7.2 | 5/5 |
 
 **letter (A-M vs N-Z)**
 

@@ -268,7 +268,8 @@ def plot(gaps: pd.DataFrame, path: str):
                 g = sel[(sel["dataset"] == ds) & (sel["costs"] == costs) & (sel["cap"] == cap)]
                 n_sel = int(allg["selected"].sum())
                 if n_sel:
-                    ax.text(x, 0.02, f"{len(g)}/{n_sel}", ha="center", va="bottom", fontsize=7,
+                    ax.text(x, 0.02 + 0.045 * (j % 2), f"{len(g)}/{n_sel}", ha="center", va="bottom",
+                            fontsize=6.5,
                             color=GREY, transform=ax.get_xaxis_transform())
                 ax.scatter(np.full(len(g), x), g["gap_train"], s=22, color=CAP_COLOR[cap],
                            alpha=0.85, edgecolor="white", linewidth=0.5,
@@ -285,8 +286,9 @@ def plot(gaps: pd.DataFrame, path: str):
     axes[0].set_ylabel("training expected cost: EC4.5 / cheapest\nexact tree with >= training accuracy")
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper center", ncol=5, frameon=False, fontsize=8)
-    fig.text(0.5, -0.02, "one dot per seed (validation-selected lambda); k/5 = seeds where some exact depth<=4 "
-             "tree reaches EC4.5's training accuracy (the others have no defined gap)", ha="center", fontsize=8, color=GREY)
+    fig.text(0.5, -0.02, "one dot per seed (validation-selected lambda); k/5 = seeds where some exact tree "
+             "(depth <= 4, plus depth-5 fits where run; depth <= cap for capped EC4.5) reaches EC4.5's training "
+             "accuracy (the others have no defined gap)", ha="center", fontsize=8, color=GREY)
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fig.savefig(path, dpi=150, bbox_inches="tight")

@@ -26,7 +26,8 @@ Rule: min validation error + 0.001 × expected cost. Same rule for every method;
 | EC4.5 (ZG) | 94.0 ± 2.7 | 0.932 | 3.73 ± 0.24 | 55.4 | 7.8 |
 | Optimal (errors) | 92.7 ± 1.8 | 0.932 | 2.20 ± 0.45 | 8.6 | 2.2 |
 | Optimal-J (ours) | 92.9 ± 2.0 | 0.934 | **1.69 ± 0.35** | 9.8 | 3.4 |
-| Hybrid (ours) | **94.1 ± 2.8** | 0.923 | 2.38 ± 0.56 | 28.2 | 5.8 |
+| Hybrid (ours) | 94.1 ± 2.8 | 0.923 | 2.38 ± 0.56 | 28.2 | 5.8 |
+| EC4.5 + depth cap | **94.3 ± 2.9** | 0.950 | 3.51 ± 0.34 | 38.6 | 5.8 |
 
 **spambase**
 
@@ -49,6 +50,7 @@ Rule: min validation error + 0.001 × expected cost. Same rule for every method;
 | Optimal (errors) | 89.8 ± 0.2 | 0.679 | 3.00 ± 0.71 | 16.6 | 3.0 |
 | Optimal-J (ours) | 89.9 ± 0.3 | 0.741 | 2.83 ± 0.49 | 19.8 | 3.8 |
 | Hybrid (ours) | **90.0 ± 0.2** | 0.798 | 2.36 ± 0.65 | 17.8 | 4.2 |
+| EC4.5 + depth cap | 89.7 ± 0.1 | 0.842 | 4.28 ± 2.45 | 119.4 | 5.4 |
 
 **default-credit**
 
@@ -60,6 +62,7 @@ Rule: min validation error + 0.001 × expected cost. Same rule for every method;
 | Optimal (errors) | 81.2 ± 0.4 | 0.703 | 3.20 ± 0.84 | 19.8 | 3.2 |
 | Optimal-J (ours) | **81.3 ± 0.4** | 0.696 | **1.55 ± 0.09** | 13.0 | 4.0 |
 | Hybrid (ours) | 81.3 ± 0.5 | 0.709 | 2.57 ± 0.22 | 19.8 | 4.6 |
+| EC4.5 + depth cap | 80.9 ± 0.5 | 0.713 | 3.20 ± 1.10 | 21.4 | 3.2 |
 
 **letter (A-M vs N-Z)**
 
@@ -91,11 +94,12 @@ Rule: min validation error + 0.001 × expected cost. Same rule for every method;
 | method | accuracy | ROC AUC | expected cost | #nodes | depth |
 |---|---|---|---|---|---|
 | CART | **93.9 ± 1.9** | 0.953 | 14.03 ± 4.07 | 15.0 | 3.2 |
-| C4.5 | 93.7 ± 1.8 | **0.953** | 16.72 ± 6.04 | 27.4 | 5.4 |
+| C4.5 | 93.7 ± 1.8 | 0.953 | 16.72 ± 6.04 | 27.4 | 5.4 |
 | EC4.5 (ZG) | 93.4 ± 2.4 | 0.929 | 9.05 ± 1.82 | 69.8 | 10.8 |
 | Optimal (errors) | 92.7 ± 1.8 | 0.932 | 13.57 ± 6.05 | 8.6 | 2.2 |
 | Optimal-J (ours) | 91.4 ± 3.1 | 0.919 | **2.92 ± 1.25** | 6.2 | 2.6 |
 | Hybrid (ours) | 90.7 ± 4.1 | 0.925 | 3.19 ± 1.60 | 8.6 | 3.4 |
+| EC4.5 + depth cap | 92.3 ± 4.2 | **0.953** | 6.31 ± 3.51 | 28.6 | 5.0 |
 
 **spambase**
 
@@ -118,17 +122,19 @@ Rule: min validation error + 0.001 × expected cost. Same rule for every method;
 | Optimal (errors) | **89.7 ± 0.2** | 0.648 | 11.16 ± 6.13 | 7.0 | 2.0 |
 | Optimal-J (ours) | 89.7 ± 0.2 | 0.711 | 6.21 ± 2.73 | 14.6 | 3.6 |
 | Hybrid (ours) | 89.2 ± 0.4 | 0.660 | **3.60 ± 0.65** | 18.2 | 4.2 |
+| EC4.5 + depth cap | 89.3 ± 0.6 | 0.726 | 6.67 ± 3.60 | 21.0 | 3.2 |
 
 **default-credit**
 
 | method | accuracy | ROC AUC | expected cost | #nodes | depth |
 |---|---|---|---|---|---|
 | CART | 80.9 ± 0.5 | 0.696 | 8.91 ± 3.23 | 5.4 | 2.0 |
-| C4.5 | 80.9 ± 0.5 | **0.707** | 13.87 ± 3.27 | 7.0 | 2.0 |
+| C4.5 | 80.9 ± 0.5 | 0.707 | 13.87 ± 3.27 | 7.0 | 2.0 |
 | EC4.5 (ZG) | 80.0 ± 1.0 | 0.704 | 26.88 ± 5.22 | 832.2 | 20.0 |
 | Optimal (errors) | **81.1 ± 0.4** | 0.698 | 11.59 ± 4.10 | 13.4 | 2.6 |
 | Optimal-J (ours) | 80.9 ± 0.4 | 0.686 | 5.82 ± 1.03 | 13.4 | 3.4 |
 | Hybrid (ours) | 80.6 ± 0.7 | 0.666 | **5.06 ± 1.93** | 20.6 | 3.8 |
+| EC4.5 + depth cap | 80.6 ± 0.6 | **0.718** | 8.99 ± 4.55 | 27.8 | 3.8 |
 
 **letter (A-M vs N-Z)**
 

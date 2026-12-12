@@ -27,6 +27,7 @@ Rule: min validation error + 0.01 × expected cost. Same rule for every method; 
 | Optimal (errors) | 92.7 ± 1.8 | 0.932 | 2.20 ± 0.45 | 8.6 | 2.2 |
 | Optimal-J (ours) | 92.9 ± 2.0 | 0.934 | **1.69 ± 0.35** | 9.8 | 3.4 |
 | Hybrid (ours) | **94.1 ± 2.8** | 0.923 | 2.38 ± 0.56 | 28.2 | 5.8 |
+| EC4.5 + depth cap | 93.9 ± 3.6 | 0.946 | 3.22 ± 0.76 | 35.4 | 5.4 |
 
 **spambase**
 
@@ -49,6 +50,7 @@ Rule: min validation error + 0.01 × expected cost. Same rule for every method; 
 | Optimal (errors) | 89.7 ± 0.2 | 0.648 | 2.00 ± 0.00 | 7.0 | 2.0 |
 | Optimal-J (ours) | 89.4 ± 0.1 | 0.585 | **1.05 ± 0.02** | 7.8 | 2.6 |
 | Hybrid (ours) | 89.5 ± 0.2 | 0.746 | 1.54 ± 0.20 | 6.2 | 2.4 |
+| EC4.5 + depth cap | 89.4 ± 0.1 | 0.766 | 2.00 ± 0.00 | 7.0 | 2.0 |
 
 **default-credit**
 
@@ -60,6 +62,7 @@ Rule: min validation error + 0.01 × expected cost. Same rule for every method; 
 | Optimal (errors) | 80.9 ± 0.5 | 0.694 | 2.00 ± 0.00 | 7.0 | 2.0 |
 | Optimal-J (ours) | 81.0 ± 0.5 | 0.694 | **1.35 ± 0.18** | 8.2 | 2.8 |
 | Hybrid (ours) | **81.1 ± 0.5** | **0.712** | 2.39 ± 0.17 | 16.2 | 4.0 |
+| EC4.5 + depth cap | 80.9 ± 0.5 | 0.707 | 2.00 ± 0.00 | 7.0 | 2.0 |
 
 **letter (A-M vs N-Z)**
 
@@ -96,6 +99,7 @@ Rule: min validation error + 0.01 × expected cost. Same rule for every method; 
 | Optimal (errors) | 92.7 ± 1.8 | 0.935 | 11.87 ± 3.89 | 7.0 | 2.0 |
 | Optimal-J (ours) | 91.4 ± 3.1 | 0.919 | 2.92 ± 1.25 | 6.2 | 2.6 |
 | Hybrid (ours) | 90.0 ± 3.6 | 0.912 | **2.74 ± 1.12** | 7.0 | 2.8 |
+| EC4.5 + depth cap | 91.4 ± 3.7 | 0.937 | 4.00 ± 1.67 | 11.8 | 2.6 |
 
 **spambase**
 
@@ -118,6 +122,7 @@ Rule: min validation error + 0.01 × expected cost. Same rule for every method; 
 | Optimal (errors) | **89.7 ± 0.2** | 0.648 | 11.16 ± 6.13 | 7.0 | 2.0 |
 | Optimal-J (ours) | 88.3 ± 0.0 | 0.500 | **0.00 ± 0.00** | 1.0 | 0.0 |
 | Hybrid (ours) | 88.3 ± 0.0 | 0.612 | 1.80 ± 1.30 | 3.0 | 1.0 |
+| EC4.5 + depth cap | 88.5 ± 0.4 | 0.602 | 2.45 ± 0.69 | 7.0 | 2.0 |
 
 **default-credit**
 
@@ -129,6 +134,7 @@ Rule: min validation error + 0.01 × expected cost. Same rule for every method; 
 | Optimal (errors) | **81.0 ± 0.4** | 0.694 | 11.20 ± 3.63 | 8.6 | 2.2 |
 | Optimal-J (ours) | 79.0 ± 1.0 | 0.563 | **0.92 ± 0.84** | 4.2 | 1.6 |
 | Hybrid (ours) | 79.5 ± 1.0 | 0.593 | 2.53 ± 2.12 | 6.2 | 2.2 |
+| EC4.5 + depth cap | 78.7 ± 0.8 | 0.590 | 2.23 ± 0.44 | 7.0 | 2.0 |
 
 **letter (A-M vs N-Z)**
 

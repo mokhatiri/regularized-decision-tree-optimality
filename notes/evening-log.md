@@ -135,3 +135,22 @@ One entry per evening session on branch `evening-work`.
 **Left open**
 - **Mohammed to run locally**: `python experiments/real_costs.py` (≈ 2 min, downloads 3 small OpenML datasets), then replace the synthetic table and H1 line in REPORT "Real test costs" with `results/real_costs_summary.csv` and `results/real_costs_h1_summary.csv`, and rewrite the "How to read it" bullets from the real numbers. If it raises KeyError "no published cost for column(s)", OpenML's column names differ from the ones checked on 11 Dec (feature lists of ids 49/55/37): add the alias in `TURNEY_COSTS`.
 - Turney's group discounts (set-dependent costs), hybrid with attribute costs, repeated CV for these tiny validation sets (15–77 rows), thyroid / BUPA liver (also priced by Turney) not added.
+
+## Sat 12 Dec 2026 — evening 7/7: consolidate for the write-up
+
+**Done**
+- Read the whole log and the diff `main...evening-work` (109 files). Slices 1–4 complete; the 10 Dec local runs filled in their real numbers. Slices 5 (attribute costs) and 6 (real costs) are complete as code + tests, but their REPORT tables are still from synthetic stand-ins: OpenML is still 403 from the cloud (checked 12 Dec).
+- Small leftover fixed: `experiments/selection.py` now reads the capped EC4.5 fits (`results/raw/ec45_capped/`) as one extra method, "EC4.5 + depth cap" (uncapped λ grid + λ × max_depth 2/3/4), on breast-w, bank and default. Plain EC4.5 and every other row are unchanged (checked against the previous `summary_selection.csv`: max difference 0). New figure `figures/selection_budget.png` (AUC vs cost at the 4-test budget). 3 new tests in `tests/test_selection.py`.
+- `figures/h1_gap.png`: count labels no longer overlap; caption now mentions the depth-5 and capped references.
+- Regenerated all figures (`analyze.py`, `h1_gap.py`, `selection.py`). The regenerated CSVs were identical to the committed ones up to row order, so only the figures and the selection outputs were committed.
+- REPORT.md: new short answer (H1, selection, engineering, what is synthetic), §5 "Honest comparison" rewritten with the H1, depth-5, selection and cost results, selection section's caveat replaced by the capped-EC4.5 results and table, §6 rewritten as a prioritised list (done vs left), §7 updated (run order, what is still synthetic, test count). Test counts made consistent (were 874 / 877 / 886 in three places).
+- `notes/writeup-outline.md`: one-page outline for the final submission, key numbers, figures, open points for Fatimazahra.
+- Suite: 877 passed + 9 skipped before, 880 passed + 9 skipped after.
+
+**Key numbers**
+- `auc_budget4`, EC4.5 + depth cap fits the budget on 5/5 seeds everywhere (λ-only EC4.5: 0–2/5). Test AUC / cost: bank unit 0.857 / 4.00 vs Optimal-J 0.793 / 2.90; bank random 0.809 / 11.74 vs 0.758 / 9.26; default unit 0.730 / 4.00 vs 0.705 / 2.85; default random 0.726 / 12.66 vs 0.706 / 8.92. Optimal-J stays 0.7–0.8× cheaper, ranks 0.02–0.06 AUC lower.
+- Cost ranking unchanged: one of our methods cheapest in 11–12/12 settings under every rule but `auc_budget2` (9/12).
+
+**Left open (future work, marked in REPORT §6/§7)**
+- **Mohammed to run locally before submission** (minutes, needs OpenML): `python experiments/attr_costs.py` and `python experiments/real_costs.py`, then swap the synthetic tables in "Attribute-level costs" and "Real test costs".
+- Depth 5 on default / bank at small β and on the deep datasets (needs the search out of Python); H1 on tic-tac-toe, spambase, letter; tighter H1 reference; ranking-aware leaves; hybrid with attribute costs.

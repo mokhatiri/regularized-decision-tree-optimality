@@ -4,12 +4,15 @@
 **Question.** Zhang & Gionis (ZG) build trees greedily with a guarantee on *expected test cost*. MurTree builds trees that are *exactly optimal* for accuracy. Can we get exactly optimal trees for a single objective that prices both errors and test cost, and can the two methods help each other?
 
 **Short answer.**
-- **Yes, for depth ≤ 4.** The exact dynamic programme carries over to the combined objective. Brute force checks it, and so does the original MurTree binary.
+- **Yes, for depth ≤ 4 (and depth 5 on small data).** The exact dynamic programme carries over to the combined objective, and to attribute-level costs once the set of paid attributes is added to the state. Brute force checks it, and so does the original MurTree binary.
 - **Three claims in the project brief were wrong or incomplete, and are corrected here:**
   - the similarity lower bound (§2.3);
   - the warm-start upper bound (§2.5);
   - the hybrid's "inherited" guarantee, which needs caveats (§2.4).
-- On the benchmarks, the exact cost-aware trees give the **cheapest trees by a wide margin**, at a clear **accuracy cost on datasets that need deep trees** (results in §4).
+- On the benchmarks, the exact cost-aware trees give the **cheapest trees by a wide margin** (Optimal-J is 1.2–9×, median about 3×, cheaper than ZG's EC4.5), at a clear **accuracy cost on datasets that need deep trees** (results in §4). Depth 5 does not remove that cost (§4.2).
+- **H1, RIR's real gap** ("H1" section). Against the cheapest exact tree with at least its training accuracy, uncapped EC4.5 pays **1.3–14.7× (median 5.7×)** on bank and default, the same order as ln n ≈ 10, because it grows deep trees to identify classes that buy no accuracy. **With depth held fixed** (EC4.5 capped at 2/3/4), the gap is **0.80–3.96×, median 1.87×**, far below ln n. On tic-tac-toe, spambase and letter no exact tree of depth ≤ 4 reaches EC4.5's accuracy, so H1 is open there.
+- **Selection matters as much as the solver on imbalanced data.** A cost-aware selection rule lifts Optimal-J's bank AUC from 0.585 to 0.74–0.79 at under 3 tests, but at a 4-test budget a depth-capped greedy tree still ranks better (AUC 0.857 vs 0.793). Optimal-J wins on cost at a given accuracy, not on ranking.
+- Engineering: a Numba depth-2 solver gives **1.8–3.6×** on real data. Attribute-level costs and real medical test prices (Turney 1995) are implemented and tested, but their tables are still from **synthetic stand-ins** until the two local runs listed in §7 are done.
 
 ---
 
@@ -23,7 +26,7 @@
 | `costtree/greedy.py` | ZG's Algorithm 1, Z = (B + E + λ·D)/c, vectorised over all tests. Also the classic impurity greedy (C4.5-style). A `compat='zg_code'` mode reproduces the authors' released code **exactly**. |
 | `costtree/hybrid.py` | Part 3: greedy top levels, exact depth-≤3 subtrees at the frontier, (1+ε) cost acceptance. |
 | `costtree/data.py`, `baselines.py` | OpenML loading, ZG's binarisation (5 k-means bins + one-hot, fitted on the training split only), row merging, costs, CART wrapper. |
-| `tests/` | 874 tests (§3). |
+| `tests/` | 889 tests (§3). |
 | `experiments/` | Experiment driver and analysis (§4). |
 
 Every model exposes `fit`, `predict`, `predict_proba`, `expected_cost(X)`, `n_nodes`, `depth`.
@@ -98,7 +101,7 @@ We implement the paper's formula. The compat mode reproduces the code and matche
 
 ## 3. Verification (tests must pass before experiments)
 
-`python -m pytest tests` gives **877 passed** (9 oracle tests skip; 193 check the Numba backend, §4.5; 450 check attribute-level costs, see "Attribute-level costs"; 12 check the real-cost loader and experiment, see "Real test costs"). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
+`python -m pytest tests` gives **880 passed** (9 oracle tests skip; 193 check the Numba backend, §4.5; 450 check attribute-level costs, see "Attribute-level costs"; 12 check the real-cost loader and experiment, see "Real test costs"). With `MURTREE_EXE` and `ZG_CODE_DIR` set, the two oracle tests also run.
 
 | Test | What it establishes |
 |---|---|
@@ -284,22 +287,24 @@ All times are wall-clock times from one Windows laptop (Python 3.12, 10 cores), 
 
 ## 5. Honest comparison: where the combination wins and where it does not
 
+This section summarises §4 and the four follow-up sections after it (H1, cost-sensitive selection, attribute-level costs, real test costs).
+
 **Wins**
-- **Cheapest trees.** In every one of the 12 (dataset, cost) settings, one of our two methods has the lowest expected test cost: Optimal-J in 10 settings, the hybrid in 2. Against the cost-aware greedy baseline (EC4.5), Optimal-J is 1.2–9× cheaper (median about 3×).
+- **Cheapest trees.** In every one of the 12 (dataset, cost) settings, one of our two methods has the lowest expected test cost: Optimal-J in 10 settings, the hybrid in 2. Against the cost-aware greedy baseline (EC4.5), Optimal-J is 1.2–9× cheaper (median about 3×). This survives every selection rule we tried: one of our methods is cheapest in 11–12 of 12 settings under every rule except the 2-test AUC budget (9 of 12), and Optimal-J's median cost ratio to EC4.5 is 0.30–0.42 under all of them.
 - **Cost-awareness inside the exact objective works.** At equal depth, Optimal-J is cheaper on average than the errors-only optimal tree in every setting, and usually much cheaper with non-uniform costs, at the same accuracy within noise.
 - **On "shallow" problems (bank, default) Optimal-J is the best trade-off outright:** greedy-level accuracy at a fraction of the cost and with 5–13 nodes.
 - **The hybrid keeps greedy accuracy and cuts cost.** It stays within about 1.5 points of EC4.5's accuracy in 11 of the 12 settings (the exception is breast-w random, −2.7), at 0.1–1.0× its cost. The (1+ε) cost bound held in all 2,880 configurations.
+- **H1 has a measured answer where it is defined.** Uncapped EC4.5 is 1.3–14.7× (median 5.7×) more expensive than the cheapest exact tree of equal training accuracy on bank and default, the order of ln n. Held to the same depth, it is within 0.80–3.96× (median 1.87×). The large gaps come from depth spent on class identification that buys no accuracy, not from poor greedy choices at a given depth.
+- **The exact machinery extends.** Attribute-level costs need only the paid set in the DP state (proof and brute-force checks: derivation §7, 450 tests), and the solver runs 1.8–3.6× faster on real data with the Numba depth-2 kernel, with identical trees.
 
 **Losses and caveats**
-- **Depth ≤ 4 is a hard ceiling.** On tic-tac-toe (−15 points vs EC4.5 with unit costs), letter (−8) and spambase (−4.5), the exact trees cannot match deep greedy trees, whatever β is. This cost is real, and exact search beyond depth 4 was out of reach in Python.
-- **On the imbalanced datasets the selection rule favours trivial trees.** On bank (11.7% positives), many tiny trees sit within 1 point of the best accuracy, so the rule picks a depth-2 tree.
-  - Its AUC is low: 0.585 for Optimal-J against 0.87 for EC4.5.
-  - Our cost savings there are partly "the most accurate thing is almost the majority class".
-  - A cost-sensitive or AUC-based selection changes the picture partly: see "Cost-sensitive model selection" below. We kept one rule for all methods.
-- **Our methods were tuned over larger grids:** 48 configurations per run for the hybrid and 48–60 for Optimal-J, against 9 for EC4.5 and 4 for C4.5. Selecting on validation from more candidates is a mild advantage.
+- **Depth ≤ 4 is a hard ceiling, and depth 5 does not lift it in Python.** On tic-tac-toe (−15 points vs EC4.5 with unit costs), letter (−8) and spambase (−4.5), the exact trees cannot match deep greedy trees, whatever β is. Depth 5 (§4.2) runs in seconds on breast-w but gains only 0.4 points there (unit costs; −0.7 with random costs), takes 9–13 minutes per fit on bank, and times out on default. The datasets where depth is the real ceiling were not run at depth 5.
+- **H1 is undefined on the deep datasets.** On tic-tac-toe, spambase and letter no exact tree in our pool reaches EC4.5's training accuracy, so we have no gap there. Every gap we report is a lower bound: the reference is the cheapest tree in a finite (β, α, m, d) grid, not the true constrained optimum.
+- **On the imbalanced datasets Optimal-J does not rank well.** Under the main rule its bank AUC is 0.585 (EC4.5: 0.87). Cost-sensitive rules raise it to 0.74–0.79, but at the same 4-test budget a depth-capped greedy tree (C4.5, or EC4.5 with a depth cap) reaches 0.857 on bank (unit costs) and 0.81–0.84 with random costs, against 0.79 / 0.76 for Optimal-J. Error-optimal leaves on a 12%-positive dataset mostly predict the majority class.
+- **Our methods were tuned over larger grids:** 48 configurations per run for the hybrid and 48–60 for Optimal-J, against 9 for EC4.5 (36 with the depth caps) and 4 for C4.5. Selecting on validation from more candidates is a mild advantage.
 - **The warm start (Part 2) does not deliver a speed-up** (§4.5). It is correct and costs little at depth 4, but we cannot claim the speed-up the brief hoped for.
-- **Costs are synthetic** (unit, or random per binary test), and they are paid per binary test (§2.1).
-- **Hybrid times exclude the EC4.5 fit it reuses** (0.02–2 s).
+- **The main costs are synthetic** (unit, or random per binary test). Attribute-level costs and Turney's real medical prices are implemented, but their result tables are still from synthetic stand-ins (OpenML was unreachable from the machine that built them); the real-data runs are listed in §7. Per-test accounting overstates the true attribute-level cost on the stand-ins (Optimal-J about 1.17×, EC4.5 1.3–1.5×), so the §4 cost tables are, if anything, conservative for every method.
+- **Hybrid times exclude the EC4.5 fit it reuses** (0.02–2 s), and the hybrid has no attribute-level mode yet.
 
 ## H1: RIR's measured approximation gap
 
@@ -389,7 +394,21 @@ Full tables per rule (accuracy, AUC, cost, size; and seeds within budget): [`res
 - **The cost ranking is robust.** One of our two methods is the cheapest in 11 or 12 of the 12 (dataset, cost) settings under every rule except `auc_budget2` (9 of 12; Optimal (errors) and C4.5 take the other 3). Optimal-J's median cost ratio to EC4.5 is 0.30–0.42 under every rule.
 - **On the deep datasets a budget narrows the accuracy gap.** With unit costs, the J rule at β = 0.001 changes almost nothing on tic-tac-toe, spambase and letter. Under a 4-test budget, CART and C4.5 lose their depth: Optimal-J is within 1 point of the best within-budget method on spambase and letter (unit costs), but tic-tac-toe stays 8 points behind CART (79.8 vs 87.7). Full numbers in the per-rule tables.
 
-**Caveat.** The budget rule is unfair to EC4.5 as gridded: λ alone cannot make it shallow. Depth-capped EC4.5 fits now exist (`results/raw/ec45_capped/`, from `h1_gap.py --run-capped`, see H1), but `selection.py` only reads `results/all_configs.csv`, so they are **not yet** among its candidates; re-running it on 10 Dec 2026 changed nothing. Adding them needs a small change to `selection.py` (load the capped rows as extra EC4.5 configurations).
+**EC4.5 with a depth cap (added 12 Dec 2026).** The budget rule was unfair to EC4.5 as gridded: λ alone cannot make it shallow. `selection.py` now adds one more method, "EC4.5 + depth cap", whose candidates are the 9 uncapped EC4.5 configurations plus the 27 capped fits from `h1_gap.py --run-capped` (λ × max_depth ∈ {2, 3, 4}). Capped fits exist only for breast-w, bank and default, so the method appears only there. The plain EC4.5 rows, and every number above, are unchanged (checked: identical to the previous run).
+
+![Selection under a 4-test budget](figures/selection_budget.png)
+
+| `auc_budget4`, test AUC / cost (seeds within budget) | bank unit | bank random | default unit | default random |
+|---|---|---|---|---|
+| EC4.5 (λ only) | 0.864 / 8.00 (0/5) | 0.813 / 23.39 (2/5) | 0.657 / 8.54 (0/5) | 0.695 / 25.21 (1/5) |
+| EC4.5 + depth cap | 0.857 / 4.00 (5/5) | 0.809 / 11.74 (5/5) | 0.730 / 4.00 (5/5) | 0.726 / 12.66 (5/5) |
+| Optimal-J (ours) | 0.793 / 2.90 | 0.758 / 9.26 | 0.705 / 2.85 | 0.706 / 8.92 |
+| Hybrid (ours) | 0.823 / 3.28 | 0.696 / 5.20 | 0.714 / 2.47 | 0.683 / 6.36 |
+
+- With a depth cap, EC4.5 fits the budget on every seed, and at that budget it has the **best or second-best AUC among the methods within budget** in all four settings (best on default with random costs). Its accuracy is within 0.7 points of Optimal-J's (slightly lower).
+- Optimal-J stays **cheaper** (0.7–0.8× the capped EC4.5's cost) but ranks worse by 0.02–0.06 AUC. This confirms the reading above: the exact tree's advantage is cost at a given accuracy, not ranking at a given budget.
+- Under the main `acc` rule the capped variant mostly picks a depth-2 tree (bank and default unit: cost 2.00, the same tree C4.5 picks), so the main table's conclusions do not change.
+- Full tables: the "EC4.5 + depth cap" rows of [`results/summary_selection_<rule>.md`](results/) and [`results/selection_comparison.md`](results/selection_comparison.md).
 
 ## Attribute-level costs
 
@@ -448,30 +467,35 @@ H1 on the stand-ins (EC4.5 cost ÷ cheapest exact tree of equal or better traini
 
 ## 6. What we would do with more time
 
-1. **Speed:** ~~depth-2 counts in Numba~~ done (§4.5, 1.8–3.6× on real data). Depth 5 runs in seconds on breast-w and 9–13 min per fit on bank at β = 0.003, but times out (> 15 min) on default and on bank at β = 0.0003 (§4.2, depth 5). Left: port the cache and recursion to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2), so depth 5–6 and spambase at depth 4 would become routine.
-2. **Better upper bounds where they matter.** Feed the greedy bound into the *depth-2 solver*, e.g. skip pair counts when the cheap bound exceeds the budget. That is where the time goes, so the warm start could help there.
-3. ~~**Attribute-level costs**~~ done for Optimal-J and EC4.5 ("Attribute-level costs"; derivation §7). Left: real-data numbers (`python experiments/attr_costs.py`), the hybrid (frontier subtrees need their path's paid set), and the attribute case in the Numba depth-2 kernel.
-4. ~~**Selection by cost-sensitive risk**~~ done on the existing runs ("Cost-sensitive model selection"). Left: add depth-capped EC4.5 to the budget rule, and fit leaves for ranking (e.g. a weighted or AUC-aware leaf objective) on the imbalanced datasets.
-5. **Deeper hybrid:** search the frontier depth and exact depth jointly. Use the hybrid's tree as a warm start for a deeper exact search.
-6. ~~**Real cost data**~~ pipeline done ("Real test costs": heart, hepatitis, pima with Turney's prices). Left: the real-data run (`python experiments/real_costs.py`), Turney's group discounts (a set-dependent cost, like the paid set of §7 in the derivation), the hybrid with attribute-level costs, and more seeds or repeated cross-validation for the small datasets, where one test example is 0.5–3 points.
+Done since the first version of this report: the Numba depth-2 solver, depth-5 runs, the H1 gap (uncapped, capped, with depth-5 references), cost-sensitive selection (now with depth-capped EC4.5), attribute-level costs, and the real-cost pipeline. What is left, most important first:
+
+1. **Real-data numbers for the last two sections** (no new code, minutes on a machine with OpenML access): `python experiments/attr_costs.py` and `python experiments/real_costs.py`, then replace the synthetic tables in "Attribute-level costs" and "Real test costs" (§7).
+2. **Speed, for depth 5–6 and the deep datasets.** Depth 5 runs in seconds on breast-w and 9–13 min per fit on bank at β = 0.003, but times out (> 15 min) on default and on bank at β = 0.0003 (§4.2). With the counts in Numba, the Python recursion and cache are now most of the time: port them to C++ or Numba, or patch MurTree itself. The extension only changes the leaf and split costs (§2.2). This is also what H1 needs on tic-tac-toe, spambase and letter, where no depth-≤ 4 tree reaches EC4.5's accuracy.
+3. **A tighter H1 reference.** Replace "cheapest tree in a finite grid" by the true min{cost : training accuracy ≥ a}, e.g. a constrained solve or a bisection on β per target accuracy. That turns the reported lower bounds into exact gaps.
+4. **Ranking-aware leaves on imbalanced data.** Even with a cost-sensitive rule, a depth-capped greedy tree ranks better than Optimal-J at the same budget (cost-sensitive selection). A weighted or AUC-aware leaf objective is the natural next experiment.
+5. **Better upper bounds where they matter.** Feed the greedy bound into the *depth-2 solver*, e.g. skip pair counts when the cheap bound exceeds the budget. That is where the time goes, so the warm start could help there.
+6. **Hybrid with attribute-level costs** (frontier subtrees need their path's paid set), the attribute case in the Numba kernel, Turney's group discounts (a set-dependent cost, like the paid set of derivation §7), and repeated cross-validation for the small medical datasets, where one test example is 0.5–3 points.
+7. **Deeper hybrid:** search the frontier depth and exact depth jointly. Use the hybrid's tree as a warm start for a deeper exact search.
 
 ## 7. Reproducing
 
 ```bash
-pip install -r requirements.txt          # Python 3.12
-python -m pytest tests                   # 886 tests (9 oracle tests skip without the env vars below)
+pip install -r requirements.txt          # Python 3.12 (the 10 Dec local runs used 3.14)
+python -m pytest tests                   # 889 tests (9 oracle tests skip without the env vars below)
 python experiments/run_experiments.py --jobs 3    # results/raw/<method>/*.csv, resumable
-python experiments/analyze.py                     # results/*.csv, results/summary_*.md, figures/*.png
-python experiments/selection.py                   # results/summary_selection_*.md (cost-sensitive selection rules)
+python experiments/analyze.py                     # results/*.csv, results/summary_*.md, figures/{pareto,summary,runtime}*.png
 python experiments/speedup.py                     # results/speedup.csv (Numba vs numpy backend, §4.5)
-python experiments/depth5.py                      # results/depth5*.csv: Optimal-J at depth 5 (~75 min, 4 workers)
-python experiments/h1_gap.py                      # H1 gap, now with the depth-5 references
+python experiments/depth5.py --jobs 3             # results/depth5*.csv: Optimal-J at depth 5 (~105 min on the laptop)
+python experiments/h1_gap.py --run-capped         # capped EC4.5 fits, then the H1 gap with depth-5 references, figures/h1_gap.png
+python experiments/selection.py                   # results/summary_selection_*.md, figures/selection_budget.png (reads the capped fits)
 python experiments/attr_costs.py                  # results/attr_costs*.csv: attribute-level vs per-test costs, depth 3 (minutes)
 python experiments/real_costs.py                  # results/real_costs*.csv: Turney's real test costs, all methods + H1 (~2 min)
 ```
 
-- Datasets are downloaded from OpenML on first use and cached in `data_cache/`.
+- Run `h1_gap.py --run-capped` before `selection.py`: the selection script adds the capped EC4.5 fits when `results/raw/ec45_capped/` exists. `h1_gap.py` without the flag reuses existing capped fits.
+- **Still to run on real data** (the committed results are from synthetic stand-ins, file names `*_synthetic*`): `attr_costs.py` and `real_costs.py`. Each writes the real-data CSVs under the names given above; then replace the tables in "Attribute-level costs" and "Real test costs". `--synthetic` reproduces the stand-in versions without network access.
+- Datasets are downloaded from OpenML on first use and cached in `data_cache/` (not in the repository).
 - Oracle tests:
   - set `MURTREE_EXE` to a compiled MurTree binary (github.com/MurTree/murtree);
   - set `ZG_CODE_DIR` to a checkout of Zhang & Gionis' code.
-- All seeds are fixed. Re-running gives identical accuracy, cost and trees; times vary with the machine.
+- All seeds are fixed. Re-running gives identical accuracy, cost and trees; times vary with the machine. Re-running `analyze.py` and `h1_gap.py` on 12 Dec 2026 (Linux, Python 3.13) reproduced every committed CSV exactly, up to row order.

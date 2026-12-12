@@ -26,7 +26,8 @@ Rule: accuracy within 1 pt of best, then cheapest (the main rule, §4.1). Same r
 | EC4.5 (ZG) | 94.0 ± 2.7 | 0.932 | 3.73 ± 0.24 | 55.4 | 7.8 |
 | Optimal (errors) | 92.7 ± 1.8 | 0.932 | 2.20 ± 0.45 | 8.6 | 2.2 |
 | Optimal-J (ours) | 92.9 ± 2.0 | 0.934 | **1.69 ± 0.35** | 9.8 | 3.4 |
-| Hybrid (ours) | **94.1 ± 2.8** | 0.923 | 2.38 ± 0.56 | 28.2 | 5.8 |
+| Hybrid (ours) | 94.1 ± 2.8 | 0.923 | 2.38 ± 0.56 | 28.2 | 5.8 |
+| EC4.5 + depth cap | **94.3 ± 2.9** | 0.950 | 3.51 ± 0.34 | 38.6 | 5.8 |
 
 **spambase**
 
@@ -49,6 +50,7 @@ Rule: accuracy within 1 pt of best, then cheapest (the main rule, §4.1). Same r
 | Optimal (errors) | **89.7 ± 0.2** | 0.648 | 2.00 ± 0.00 | 7.0 | 2.0 |
 | Optimal-J (ours) | 89.4 ± 0.1 | 0.585 | **1.03 ± 0.00** | 5.0 | 2.0 |
 | Hybrid (ours) | 89.4 ± 0.1 | 0.741 | 1.45 ± 0.01 | 5.0 | 2.0 |
+| EC4.5 + depth cap | 89.4 ± 0.1 | 0.766 | 2.00 ± 0.00 | 7.0 | 2.0 |
 
 **default-credit**
 
@@ -60,6 +62,7 @@ Rule: accuracy within 1 pt of best, then cheapest (the main rule, §4.1). Same r
 | Optimal (errors) | **80.9 ± 0.5** | 0.694 | 2.00 ± 0.00 | 7.0 | 2.0 |
 | Optimal-J (ours) | **80.9 ± 0.5** | 0.693 | **1.23 ± 0.00** | 5.0 | 2.0 |
 | Hybrid (ours) | 80.7 ± 0.6 | 0.706 | 2.13 ± 0.03 | 9.0 | 3.0 |
+| EC4.5 + depth cap | **80.9 ± 0.5** | **0.707** | 2.00 ± 0.00 | 7.0 | 2.0 |
 
 **letter (A-M vs N-Z)**
 
@@ -91,11 +94,12 @@ Rule: accuracy within 1 pt of best, then cheapest (the main rule, §4.1). Same r
 | method | accuracy | ROC AUC | expected cost | #nodes | depth |
 |---|---|---|---|---|---|
 | CART | **93.9 ± 1.9** | 0.953 | 14.03 ± 4.07 | 15.0 | 3.2 |
-| C4.5 | 93.7 ± 1.8 | **0.953** | 16.72 ± 6.04 | 27.4 | 5.4 |
+| C4.5 | 93.7 ± 1.8 | 0.953 | 16.72 ± 6.04 | 27.4 | 5.4 |
 | EC4.5 (ZG) | 93.4 ± 2.4 | 0.929 | 9.05 ± 1.82 | 69.8 | 10.8 |
 | Optimal (errors) | 92.7 ± 1.8 | 0.932 | 13.57 ± 6.05 | 8.6 | 2.2 |
 | Optimal-J (ours) | 91.4 ± 3.1 | 0.919 | **2.92 ± 1.25** | 6.2 | 2.6 |
 | Hybrid (ours) | 90.7 ± 4.1 | 0.925 | 3.19 ± 1.60 | 8.6 | 3.4 |
+| EC4.5 + depth cap | 92.3 ± 4.2 | **0.953** | 6.31 ± 3.51 | 28.6 | 5.0 |
 
 **spambase**
 
@@ -118,6 +122,7 @@ Rule: accuracy within 1 pt of best, then cheapest (the main rule, §4.1). Same r
 | Optimal (errors) | **89.7 ± 0.2** | 0.648 | 11.16 ± 6.13 | 7.0 | 2.0 |
 | Optimal-J (ours) | 89.3 ± 0.1 | 0.620 | 3.10 ± 2.58 | 5.4 | 2.2 |
 | Hybrid (ours) | 88.7 ± 0.5 | 0.633 | **2.60 ± 1.13** | 5.4 | 2.0 |
+| EC4.5 + depth cap | 89.4 ± 0.3 | 0.742 | 10.90 ± 13.46 | 167.4 | 6.4 |
 
 **default-credit**
 
@@ -129,6 +134,7 @@ Rule: accuracy within 1 pt of best, then cheapest (the main rule, §4.1). Same r
 | Optimal (errors) | **81.0 ± 0.4** | 0.694 | 11.20 ± 3.63 | 8.6 | 2.2 |
 | Optimal-J (ours) | 80.6 ± 0.3 | 0.656 | 4.07 ± 1.01 | 12.6 | 3.6 |
 | Hybrid (ours) | 80.1 ± 0.5 | 0.633 | **3.30 ± 1.73** | 8.6 | 3.0 |
+| EC4.5 + depth cap | 80.4 ± 0.7 | 0.700 | 7.30 ± 3.70 | 18.2 | 3.2 |
 
 **letter (A-M vs N-Z)**
 
