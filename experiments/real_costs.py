@@ -65,7 +65,7 @@ from costtree.data import (COST_UNIT, REAL_COST_DATASETS, Binarizer, Split,  # n
                            real_attribute_costs)
 from costtree.tree import path_costs  # noqa: E402
 from experiments import h1_gap  # noqa: E402
-from experiments.common import (ALPHA_FRACS, EPSILON, LAMBDAS, RESULTS, SEEDS, THETA,  # noqa: E402
+from experiments.common import (FIGURES, ALPHA_FRACS, EPSILON, LAMBDAS, RESULTS, SEEDS, THETA,  # noqa: E402
                                 select)
 
 DATASETS = REAL_COST_DATASETS
@@ -306,6 +306,66 @@ def h1(df: pd.DataFrame):
     return gaps, h1_gap.summarise(gaps)
 
 
+def beta_path(df: pd.DataFrame) -> pd.DataFrame:
+    """Optimal-J's accuracy/cost trade-off: for every beta, the validation rule
+    picks among (d, alpha, m) per seed; means over seeds."""
+    oc = df[df["method"] == "optimal_cost"]
+    rows = []
+    for (ds, beta, seed), g in oc.groupby(["dataset", "beta", "seed"]):
+        r = select(g)
+        if r is not None:
+            rows.append(dict(dataset=ds, beta=beta, seed=seed, test_acc=r.test_acc, test_cost=r.test_cost))
+    return pd.DataFrame(rows).groupby(["dataset", "beta"])[["test_acc", "test_cost"]].mean().reset_index()
+
+
+def plot(df: pd.DataFrame, summary: pd.DataFrame, path: str):
+    """Test accuracy vs dollars per patient, one panel per dataset: the selected
+    tree of every method (mean of seeds), Optimal-J's beta path, and EC4.5 capped
+    at depth 2 (its cheapest variant)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from experiments.selection import METHOD_COLOR, METHOD_LABEL, METHOD_MARKER
+
+    path_df = beta_path(df)
+    cap2 = df[(df["method"] == "ec45") & (df["cap"] == 2)]
+    sel2 = [select(g) for _, g in cap2.groupby(["dataset", "seed"])]
+    cap2 = pd.DataFrame([r for r in sel2 if r is not None]).groupby("dataset")[["test_acc", "test_cost"]].mean()
+    datasets = list(dict.fromkeys(summary["dataset"]))
+    fig, axes = plt.subplots(1, len(datasets), figsize=(3.4 * len(datasets), 3.3))
+    axes = np.atleast_1d(axes)
+    for ax, ds in zip(axes, datasets):
+        p = path_df[path_df.dataset == ds].sort_values("test_cost")
+        ax.plot(p.test_cost, 100 * p.test_acc, color=METHOD_COLOR["optimal_cost"], lw=1.2, alpha=0.6,
+                label="Optimal-J, one point per beta", zorder=2)
+        for m in MAIN:
+            r = summary[(summary.dataset == ds) & (summary.method == m)]
+            if r.empty:
+                continue
+            ax.scatter(r.test_cost_mean, 100 * r.test_acc_mean, s=80 if m == "optimal_cost" else 45,
+                       color=METHOD_COLOR[m], marker=METHOD_MARKER[m], label=METHOD_LABEL[m],
+                       edgecolor="white", linewidth=0.5, zorder=3)
+        if ds in cap2.index:
+            ax.scatter(cap2.loc[ds, "test_cost"], 100 * cap2.loc[ds, "test_acc"], s=45,
+                       color=METHOD_COLOR["ec45_cap"], marker=METHOD_MARKER["ec45_cap"],
+                       label="EC4.5, depth 2", edgecolor="white", linewidth=0.5, zorder=3)
+        ax.set_xscale("symlog", linthresh=1.0)
+        ax.set_xlim(left=0)
+        ax.set_title(ds, fontsize=9)
+        ax.set_xlabel("expected test cost ($ per patient)")
+        ax.grid(alpha=0.3)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set_ylabel("test accuracy (%)")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=4, frameon=False, fontsize=8)
+    fig.text(0.5, -0.03, "Turney (1995) prices, attribute-level; selected tree per seed (rule of §4.1), mean of 5 seeds; "
+             "x axis linear below $1, log above", ha="center", fontsize=8, color="#8a8a8a")
+    fig.tight_layout(rect=(0, 0, 1, 0.84))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
 def main(argv=None, **grid):
     """`grid`: keyword overrides for run_split (smaller grids in tests)."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -331,6 +391,8 @@ def main(argv=None, **grid):
     gaps, h1s = h1(df)
     gaps.to_csv(os.path.join(args.results, f"real_costs{tag}_h1_gap.csv"), index=False)
     h1s.to_csv(os.path.join(args.results, f"real_costs{tag}_h1_summary.csv"), index=False)
+    fig_dir = FIGURES if os.path.abspath(args.results) == os.path.abspath(RESULTS) else args.results
+    plot(df, summary, os.path.join(fig_dir, f"real_costs{tag}.png"))
     pd.set_option("display.width", 220)
     print(summary.round(3).to_string(index=False))
     print(h1s.round(3).to_string(index=False))
